@@ -21,10 +21,14 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final requests = <http.Request>[];
       final client = MockClient((request) async {
-        requests.add(request);
-        return http.Response(
-            statusCode == 200 ? '{"status":"APPLIED"}' : '{"error":"Failed"}',
-            statusCode,
+        if (request.url.path.contains('/student-placements/apply')) {
+          requests.add(request);
+          return http.Response(
+              statusCode == 200 ? '{"status":"APPLIED"}' : '{"error":"Failed"}',
+              statusCode,
+              headers: {'content-type': 'application/json'});
+        }
+        return http.Response('{}', 200,
             headers: {'content-type': 'application/json'});
       });
       addTearDown(client.close);

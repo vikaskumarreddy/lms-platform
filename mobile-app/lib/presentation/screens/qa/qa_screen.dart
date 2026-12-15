@@ -5,6 +5,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/providers/data_providers.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 import '../../../core/services/api_service.dart';
 import '../../../data/models/question_model.dart';
@@ -718,9 +719,11 @@ class _QaScreenState extends ConsumerState<QaScreen> {
       backgroundColor: _bgDark,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: _cyan))
-          : Column(
-              children: [
-                // Top Community Banner
+          : AdaptiveContentContainer(
+              maxWidth: 1200,
+              child: Column(
+                children: [
+                  // Top Community Banner
                 Container(
                   margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                   padding: const EdgeInsets.all(16),
@@ -1123,17 +1126,44 @@ class _QaScreenState extends ConsumerState<QaScreen> {
                           onRefresh: _loadQuestions,
                           color: _cyan,
                           backgroundColor: const Color(0xFF092350),
-                          child: ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                            itemCount: _filteredQuestions.length,
-                            itemBuilder: (context, index) {
-                              final qa = _filteredQuestions[index];
-                              return _QuestionCard(
-                                qa: qa,
-                                formatTimeAgo: _formatTimeAgo,
-                                categoryColor: _categoryColor,
-                                authorInitial: _authorInitial,
-                                onTap: () => _showQuestionDetails(qa),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              if (constraints.maxWidth >= 768) {
+                                final count = constraints.maxWidth >= 1200 ? 3 : 2;
+                                return GridView.builder(
+                                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: count,
+                                    crossAxisSpacing: 14,
+                                    mainAxisSpacing: 12,
+                                    mainAxisExtent: 220,
+                                  ),
+                                  itemCount: _filteredQuestions.length,
+                                  itemBuilder: (context, index) {
+                                    final qa = _filteredQuestions[index];
+                                    return _QuestionCard(
+                                      qa: qa,
+                                      formatTimeAgo: _formatTimeAgo,
+                                      categoryColor: _categoryColor,
+                                      authorInitial: _authorInitial,
+                                      onTap: () => _showQuestionDetails(qa),
+                                    );
+                                  },
+                                );
+                              }
+                              return ListView.builder(
+                                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                                itemCount: _filteredQuestions.length,
+                                itemBuilder: (context, index) {
+                                  final qa = _filteredQuestions[index];
+                                  return _QuestionCard(
+                                    qa: qa,
+                                    formatTimeAgo: _formatTimeAgo,
+                                    categoryColor: _categoryColor,
+                                    authorInitial: _authorInitial,
+                                    onTap: () => _showQuestionDetails(qa),
+                                  );
+                                },
                               );
                             },
                           ),
@@ -1141,6 +1171,7 @@ class _QaScreenState extends ConsumerState<QaScreen> {
                 ),
               ],
             ),
+          ),
     );
   }
 

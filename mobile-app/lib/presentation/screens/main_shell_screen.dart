@@ -7,6 +7,7 @@ import '../../../core/constants/routes.dart';
 import '../../../core/providers/data_providers.dart';
 import '../../../core/widgets/common_header.dart';
 import '../../../core/widgets/app_drawer.dart';
+import '../../../core/responsive/adaptive_sidebar.dart';
 import '../widgets/modern_bottom_nav_bar.dart';
 
 class MainShellScreen extends ConsumerStatefulWidget {
@@ -30,6 +31,12 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
       Icons.book_outlined,
       Icons.menu_book_rounded,
       'Courses'
+    ),
+    (
+      AppRoutes.playground,
+      Icons.terminal_outlined,
+      Icons.terminal_rounded,
+      'Playground'
     ),
     (
       AppRoutes.placementDrives,
@@ -136,6 +143,29 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen>
     });
 
     final isVisible = !isNavBarHidden || _navAnimController.value < 1.0;
+    final isDesktopOrTablet = MediaQuery.of(context).size.width >= 840.0;
+    final isSidebarCollapsed = ref.watch(desktopSidebarCollapsedProvider);
+
+    if (isDesktopOrTablet) {
+      return Scaffold(
+        key: mainScaffoldKey,
+        backgroundColor: const Color(0xFF071D43),
+        drawer: const AppDrawer(),
+        body: Row(
+          children: [
+            AdaptiveSidebar(
+              isCollapsed: isSidebarCollapsed,
+              onToggleCollapse: () {
+                ref.read(desktopSidebarCollapsedProvider.notifier).state = !isSidebarCollapsed;
+              },
+            ),
+            Expanded(
+              child: widget.child,
+            ),
+          ],
+        ),
+      );
+    }
 
     return PopScope(
       canPop: false,

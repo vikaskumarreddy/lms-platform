@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/providers/data_providers.dart';
 import '../../../core/utils/certificate_pdf_generator.dart';
 import '../../../core/widgets/common_header.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/config/app_config.dart';
 
 class CertificatesScreen extends ConsumerWidget {
@@ -71,11 +72,34 @@ class CertificatesScreen extends ConsumerWidget {
               ),
             );
           }
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
-            itemCount: certificates.length,
-            itemBuilder: (context, index) => _CertificateCard(
-              cert: certificates[index],
+          return AdaptiveContentContainer(
+            maxWidth: 1400,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth >= 768) {
+                  final cols = constraints.maxWidth >= 1200 ? 3 : 2;
+                  return GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      crossAxisSpacing: 16,
+                      mainAxisSpacing: 16,
+                      mainAxisExtent: 240,
+                    ),
+                    itemCount: certificates.length,
+                    itemBuilder: (context, index) => _CertificateCard(
+                      cert: certificates[index],
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+                  itemCount: certificates.length,
+                  itemBuilder: (context, index) => _CertificateCard(
+                    cert: certificates[index],
+                  ),
+                );
+              },
             ),
           );
         },

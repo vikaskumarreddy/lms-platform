@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/constants/routes.dart';
 import '../../../core/providers/data_providers.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 
 class BookmarksScreen extends ConsumerStatefulWidget {
@@ -63,9 +64,11 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
             return true;
           }).toList();
 
-          return Column(
-            children: [
-              // Search Container
+          return AdaptiveContentContainer(
+            maxWidth: 1200,
+            child: Column(
+              children: [
+                // Search Container
               Container(
                 margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                 padding: const EdgeInsets.all(12),
@@ -324,8 +327,9 @@ class _BookmarksScreenState extends ConsumerState<BookmarksScreen> {
                       ),
               ),
             ],
-          );
-        },
+          ),
+        );
+      },
       ),
     );
   }

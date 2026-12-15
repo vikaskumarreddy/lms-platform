@@ -1,12 +1,15 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/routes.dart';
 import '../../../core/providers/subscription_provider.dart';
 import '../../../core/providers/data_providers.dart';
 import '../../../core/providers/org_theme_provider.dart';
 import '../../../core/widgets/common_header.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../data/models/placement_drive_model.dart';
 import '../browser/in_app_browser_screen.dart';
 import 'placement_drive_card.dart';
@@ -117,45 +120,76 @@ class _PlacementDrivesScreenState extends ConsumerState<PlacementDrivesScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
           children: [
-            _referenceHeader(context),
-            const SizedBox(height: 14),
-            _referencePlacementStats(profileScore, appliedCount, open, selected),
-            const SizedBox(height: 12),
-            _referenceCategoryTabs(
-                total: accessible.length,
-                applied: appliedCount,
-                open: open,
-                selected: selected,
-                rejected: rejected),
-            const SizedBox(height: 12),
-            if (visible.isEmpty)
-              _referenceEmpty(_filter == 'All' ? 'No placement drives available' : 'No $_filter placement drives')
-            else
-              ...visible.map((drive) => _ReferencePlacementCard(
-                drive: drive,
-                status: statusByDrive[drive.id] ?? 'OPEN',
-                isEligible: drive.isEligibleFor(metrics),
-                profileScore: profileScore,
-                onTap: () => showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  backgroundColor: ref.read(orgThemeProvider).surface,
-                  shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-                  builder: (_) => PlacementDriveDetails(
-                    card: PlacementDriveCard(
-                      drive: drive,
-                      status: statusByDrive[drive.id] ?? 'OPEN',
-                      isEligible: drive.isEligibleFor(metrics),
-                      onApply: () => _applyAndOpenLink(ref, drive),
-                      onScheduleSlot: () => _showSlotPicker(ref, drive),
+            AdaptiveContentContainer(
+              maxWidth: 1440,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _referenceHeader(context),
+                  const SizedBox(height: 14),
+                  _referencePlacementStats(profileScore, appliedCount, open, selected),
+                  const SizedBox(height: 12),
+                  _referenceCategoryTabs(
+                      total: accessible.length,
+                      applied: appliedCount,
+                      open: open,
+                      selected: selected,
+                      rejected: rejected),
+                  const SizedBox(height: 12),
+                  if (visible.isEmpty)
+                    _referenceEmpty(_filter == 'All' ? 'No placement drives available' : 'No $_filter placement drives')
+                  else
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        Widget cardFor(PlacementDriveModel drive) => _ReferencePlacementCard(
+                          drive: drive,
+                          status: statusByDrive[drive.id] ?? 'OPEN',
+                          isEligible: drive.isEligibleFor(metrics),
+                          profileScore: profileScore,
+                          onTap: () => showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            useSafeArea: true,
+                            backgroundColor: ref.read(orgThemeProvider).surface,
+                            shape: const RoundedRectangleBorder(
+                                borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+                            builder: (_) => PlacementDriveDetails(
+                              card: PlacementDriveCard(
+                                drive: drive,
+                                status: statusByDrive[drive.id] ?? 'OPEN',
+                                isEligible: drive.isEligibleFor(metrics),
+                                onApply: () => _applyAndOpenLink(ref, drive),
+                                onScheduleSlot: () => _showSlotPicker(ref, drive),
+                              ),
+                            ),
+                          ),
+                          onApply: () => _applyAndOpenLink(ref, drive),
+                        );
+
+                        if (constraints.maxWidth >= 768) {
+                          final count = constraints.maxWidth >= 1200 ? 3 : 2;
+                          return GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: count,
+                              crossAxisSpacing: 14,
+                              mainAxisSpacing: 12,
+                              mainAxisExtent: 160,
+                            ),
+                            itemCount: visible.length,
+                            itemBuilder: (context, index) => cardFor(visible[index]),
+                          );
+                        }
+                        return Column(
+                          children: visible.map(cardFor).toList(),
+                        );
+                      },
                     ),
-                  ),
-                ),
-                onApply: () => _applyAndOpenLink(ref, drive),
-              )),
-            const SizedBox(height: 8),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
           ],
         ),
       )),
@@ -339,12 +373,25 @@ class _PlacementDrivesScreenState extends ConsumerState<PlacementDrivesScreen> {
         const SnackBar(content: Text('Application submitted successfully.')));
     final link = drive.applyLink;
     if (link == null || link.isEmpty) return true;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => InAppBrowserScreen(
-            url: link, title: '${drive.companyName} - Apply'),
-      ),
-    );
+    final uri = Uri.tryParse(link);
+    if (uri != null) {
+      if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else {
+        try {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        } catch (_) {
+          if (mounted) {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => InAppBrowserScreen(
+                    url: link, title: '${drive.companyName} - Apply'),
+              ),
+            );
+          }
+        }
+      }
+    }
     return true;
   }
 
@@ -379,9 +426,16 @@ class _PlacementDrivesScreenState extends ConsumerState<PlacementDrivesScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         final isHidden = ref.read(shellNavBarHiddenProvider);
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          child: Container(
+        final isDesktop = MediaQuery.sizeOf(ctx).width >= 768;
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: isDesktop ? 580 : double.infinity),
+            child: ClipRRect(
+              borderRadius: BorderRadius.vertical(
+                top: const Radius.circular(24),
+                bottom: Radius.circular(isDesktop ? 24 : 0),
+              ),
+              child: Container(
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 begin: Alignment.topCenter,
@@ -521,9 +575,11 @@ class _PlacementDrivesScreenState extends ConsumerState<PlacementDrivesScreen> {
             ),
           ),
         ),
-      );
-    },
+      ),
+    ),
   );
+  },
+);
 }
 }
 

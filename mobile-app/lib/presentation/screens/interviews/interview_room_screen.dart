@@ -315,7 +315,7 @@ class _InterviewRoomScreenState extends State<InterviewRoomScreen> with SingleTi
     final isDesktop = size.width >= 900;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF070F1D), // Axisora Deep Dark Theme
+      backgroundColor: const Color(0xFF071D43), // Axisora Brand Deep Dark Theme
       body: SafeArea(
         child: _loading
             ? Center(
@@ -360,7 +360,7 @@ class _InterviewRoomScreenState extends State<InterviewRoomScreen> with SingleTi
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF071120),
+      backgroundColor: const Color(0xFF0C2B64),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -388,8 +388,8 @@ class _InterviewRoomScreenState extends State<InterviewRoomScreen> with SingleTi
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         margin: const EdgeInsets.only(bottom: 6),
         decoration: BoxDecoration(
-          color: const Color(0xFF0F1A2E),
-          border: Border(bottom: BorderSide(color: Colors.white.withOpacity(0.08))),
+          color: const Color(0xFF0C2B64),
+          border: Border(bottom: BorderSide(color: const Color(0xFF1E4E8C).withOpacity(0.6))),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -564,8 +564,8 @@ class _InterviewRoomScreenState extends State<InterviewRoomScreen> with SingleTi
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F1A2E),
-        border: Border(bottom: BorderSide(color: Colors.white.withOpacity(0.08))),
+        color: const Color(0xFF0C2B64),
+        border: Border(bottom: BorderSide(color: const Color(0xFF1E4E8C).withOpacity(0.6))),
       ),
       child: Row(
         children: [

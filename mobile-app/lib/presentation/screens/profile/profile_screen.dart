@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/routes.dart';
 import '../../../../core/providers/data_providers.dart';
 import '../../../../core/providers/auth_provider.dart';
+import '../../../../core/responsive/responsive.dart';
 import '../../../../core/widgets/common_header.dart';
 import '../../../../core/utils/avatar_utils.dart';
 
@@ -145,44 +146,93 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           final resumeCompletion =
               ((resumeFilled / resumeTotal) * 100).round();
 
+          final isNavBarHidden = ref.watch(shellNavBarHiddenProvider);
+          final isWide = MediaQuery.of(context).size.width >= 840;
           return SafeArea(
             top: false,
             bottom: false,
             left: false,
             right: false,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-              children: [
-                // 1. Top Profile Card with Glowing Avatar & Upgrade Plan
-                _buildTopProfileCard(
-                  name: displayName,
-                  email: displayEmail,
-                ),
-                const SizedBox(height: 16),
+              padding: EdgeInsets.fromLTRB(16, 8, 16, isNavBarHidden ? 28.0 : 110.0),
+              children: isWide
+                  ? [
+                      AdaptiveContentContainer(
+                        maxWidth: 1400,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Left Column: Avatar card, stats, subscription
+                            Expanded(
+                              flex: 42,
+                              child: Column(
+                                children: [
+                                  _buildTopProfileCard(
+                                    name: displayName,
+                                    email: displayEmail,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  _buildStatsRow(
+                                    profilePercent: profileCompletion,
+                                    coursesCount: coursesCount,
+                                    certsCount: certsCount,
+                                    resumePercent: resumeCompletion,
+                                  ),
+                                  const SizedBox(height: 16),
+                                  _buildSubscriptionCard(
+                                    planName: planName,
+                                    batchName: batchName,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 20),
+                            // Right Column: Personal details & Quick actions
+                            Expanded(
+                              flex: 58,
+                              child: Column(
+                                children: [
+                                  _buildPersonalInfoCard(context),
+                                  const SizedBox(height: 16),
+                                  _buildQuickActionsGrid(context),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ]
+                  : [
+                      // 1. Top Profile Card with Glowing Avatar & Upgrade Plan
+                      _buildTopProfileCard(
+                        name: displayName,
+                        email: displayEmail,
+                      ),
+                      const SizedBox(height: 16),
 
-                // 2. 4 Stats Tiles Row: Profile Completion, Courses, Certificates, Resume %
-                _buildStatsRow(
-                  profilePercent: profileCompletion,
-                  coursesCount: coursesCount,
-                  certsCount: certsCount,
-                  resumePercent: resumeCompletion,
-                ),
-                const SizedBox(height: 16),
+                      // 2. 4 Stats Tiles Row: Profile Completion, Courses, Certificates, Resume %
+                      _buildStatsRow(
+                        profilePercent: profileCompletion,
+                        coursesCount: coursesCount,
+                        certsCount: certsCount,
+                        resumePercent: resumeCompletion,
+                      ),
+                      const SizedBox(height: 16),
 
-                // 3. Personal Information Card (View/Edit)
-                _buildPersonalInfoCard(context),
-                const SizedBox(height: 16),
+                      // 3. Personal Information Card (View/Edit)
+                      _buildPersonalInfoCard(context),
+                      const SizedBox(height: 16),
 
-                // 4. Subscription Details Card
-                _buildSubscriptionCard(
-                  planName: planName,
-                  batchName: batchName,
-                ),
-                const SizedBox(height: 16),
+                      // 4. Subscription Details Card
+                      _buildSubscriptionCard(
+                        planName: planName,
+                        batchName: batchName,
+                      ),
+                      const SizedBox(height: 16),
 
-                // 5. Quick Actions 2x2 Grid (My Certificates, Resume Builder, Settings, Logout)
-                _buildQuickActionsGrid(context),
-              ],
+                      // 5. Quick Actions 2x2 Grid (My Certificates, Resume Builder, Settings, Logout)
+                      _buildQuickActionsGrid(context),
+                    ],
             ),
           );
         },

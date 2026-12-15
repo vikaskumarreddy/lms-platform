@@ -291,11 +291,52 @@ class _DriveDetailsState extends ConsumerState<PlacementDriveDetails> {
     }
   }
 
-  Future<void> _apply() async {
+  Future<void> _handleApply() async {
+    if (_busy) return;
+    final closed = isDriveClosed(widget.card.drive);
+    if (closed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Applications for this placement drive are closed.')),
+      );
+      return;
+    }
+    if (_status == 'APPLIED') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('You have already applied for this placement drive.')),
+      );
+      return;
+    }
+    if (!widget.card.isEligible) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You do not meet the minimum eligibility requirements for this drive.'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       final success = await widget.card.onApply();
       if (mounted && success) setState(() => _status = 'APPLIED');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _handleSchedule() async {
+    if (_busy || _loadingSlot) return;
+    final closed = isDriveClosed(widget.card.drive);
+    if (closed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This placement drive is closed.')),
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.card.onScheduleSlot();
+      if (mounted) await _checkSlot();
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -339,11 +380,19 @@ class _DriveDetailsState extends ConsumerState<PlacementDriveDetails> {
       MapEntry('Status', _status),
     ];
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .88),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        child: Container(
+    final isDesktop = MediaQuery.sizeOf(context).width >= 768;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .90,
+          maxWidth: isDesktop ? 680 : double.infinity,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.vertical(
+            top: const Radius.circular(22),
+            bottom: Radius.circular(isDesktop ? 22 : 0),
+          ),
+          child: Container(
           color: const Color(0xFF071D43),
           child: SafeArea(
             top: false,
@@ -528,50 +577,40 @@ class _DriveDetailsState extends ConsumerState<PlacementDriveDetails> {
                   ),
                   child: Row(children: [
                     Expanded(
-                      child: Container(
-                        height: 48,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                              colors: [Color(0xFF27D9D3), Color(0xFF0EA5E9)]),
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(
-                                color: const Color(0xFF27D9D3).withOpacity(0.35),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4)),
-                          ],
+                      child: FilledButton.icon(
+                        onPressed: _status == 'APPLIED' ? null : _handleApply,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _status == 'APPLIED'
+                              ? const Color(0xFF10B981)
+                              : (!canApply && !closed)
+                                  ? const Color(0xFF64748B)
+                                  : const Color(0xFF27D9D3),
+                          foregroundColor: _status == 'APPLIED' || (!canApply && !closed)
+                              ? Colors.white
+                              : const Color(0xFF071D43),
+                          disabledBackgroundColor: const Color(0xFF10B981).withOpacity(0.4),
+                          disabledForegroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                         ),
-                        child: Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(24),
-                            onTap: canApply && !_busy ? _apply : null,
-                            child: Center(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                      _status == 'APPLIED'
-                                          ? Icons.check_circle
-                                          : Icons.send_rounded,
-                                      color: const Color(0xFF071D43),
-                                      size: 16),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    _busy
-                                        ? 'PLEASE WAIT…'
-                                        : _status == 'OPEN'
-                                        ? 'APPLY NOW'
-                                        : _status,
-                                    style: const TextStyle(
-                                        color: Color(0xFF071D43),
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13,
-                                        letterSpacing: .4),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        icon: Icon(
+                          _status == 'APPLIED' ? Icons.check_circle : Icons.send_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          _busy
+                              ? 'Please wait…'
+                              : _status == 'APPLIED'
+                                  ? 'APPLIED'
+                                  : closed
+                                      ? 'Applications closed'
+                                      : !card.isEligible
+                                          ? 'Not eligible'
+                                          : 'Apply now',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                            letterSpacing: .4,
                           ),
                         ),
                       ),
@@ -579,44 +618,31 @@ class _DriveDetailsState extends ConsumerState<PlacementDriveDetails> {
                     if (drive.isInternal) ...[
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Container(
-                          height: 48,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: const Color(0xFF27D9D3), width: 1.4),
+                        child: OutlinedButton.icon(
+                          onPressed: _handleSchedule,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _booked ? const Color(0xFF10B981) : const Color(0xFF27D9D3),
+                            side: BorderSide(
+                              color: _booked ? const Color(0xFF10B981) : const Color(0xFF27D9D3),
+                              width: 1.4,
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                           ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(24),
-                              onTap: canApply && !_busy && !_loadingSlot
-                                  ? () async {
-                                setState(() => _busy = true);
-                                try {
-                                  await card.onScheduleSlot();
-                                  if (mounted) await _checkSlot();
-                                } finally {
-                                  if (mounted) setState(() => _busy = false);
-                                }
-                              }
-                                  : null,
-                              child: const Center(
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.event_available_rounded, color: Color(0xFF27D9D3), size: 16),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'SCHEDULE',
-                                      style: TextStyle(
-                                          color: Color(0xFF27D9D3),
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 12,
-                                          letterSpacing: .3),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                          icon: Icon(
+                            _booked ? Icons.check_circle_rounded : Icons.event_available_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _loadingSlot
+                                ? 'Checking…'
+                                : _booked
+                                    ? 'View slot'
+                                    : 'Schedule slot',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              letterSpacing: .3,
                             ),
                           ),
                         ),
@@ -629,7 +655,8 @@ class _DriveDetailsState extends ConsumerState<PlacementDriveDetails> {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 
   Widget _bannerFallback(Color navy) => Container(

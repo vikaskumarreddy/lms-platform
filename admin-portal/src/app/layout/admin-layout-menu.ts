@@ -58,6 +58,7 @@ export const INSTRUCTOR_SECTIONS: MenuSection[] = [
       { id: 'qa-admin', label: '💬 Q&A', route: '/qa-admin' },
       { id: 'company-questions', label: '🏢 Company Questions', route: '/company-questions' },
       { id: 'coding-challenges', label: '💻 Coding Bank', route: '/coding-challenges' },
+      { id: 'coding-playground', label: '⚡ Playground IDE', route: '/coding-ide' },
       { id: 'media-hub', label: '🎬 Media & Files', route: '/media-hub' },
       { id: 'leaderboard-admin', label: '🏆 Leaderboard', route: '/leaderboard-admin' },
       { id: 'social-handles', label: '📱 Social Handles', route: '/social-handles' },

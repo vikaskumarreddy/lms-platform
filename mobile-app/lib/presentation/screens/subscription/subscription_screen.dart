@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/widgets/common_header.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../data/models/subscription_plan.dart';
 import '../../../core/services/api_service.dart';
 
@@ -145,19 +146,41 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
               ? const Center(child: Text('No subscription plans available'))
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: Column(
-                    children: [
-                      _currentPlanBanner(),
-                      if (_pendingRequest != null) _pendingBanner(),
-                      Expanded(
-                        child: ListView.builder(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _plans.length,
-                          itemBuilder: (context, index) => _planCard(_plans[index]),
+                  child: AdaptiveContentContainer(
+                    maxWidth: 1200,
+                    child: Column(
+                      children: [
+                        _currentPlanBanner(),
+                        if (_pendingRequest != null) _pendingBanner(),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              if (constraints.maxWidth >= 768) {
+                                final count = constraints.maxWidth >= 1100 ? 3 : 2;
+                                return GridView.builder(
+                                  physics: const AlwaysScrollableScrollPhysics(),
+                                  padding: const EdgeInsets.all(16),
+                                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: count,
+                                    crossAxisSpacing: 16,
+                                    mainAxisSpacing: 16,
+                                    childAspectRatio: 0.85,
+                                  ),
+                                  itemCount: _plans.length,
+                                  itemBuilder: (context, index) => _planCard(_plans[index]),
+                                );
+                              }
+                              return ListView.builder(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.all(16),
+                                itemCount: _plans.length,
+                                itemBuilder: (context, index) => _planCard(_plans[index]),
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
     );

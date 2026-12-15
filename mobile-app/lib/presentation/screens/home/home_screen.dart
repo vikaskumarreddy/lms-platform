@@ -8,6 +8,7 @@ import '../../../core/providers/data_providers.dart';
 import '../../../core/providers/org_theme_provider.dart';
 import '../../../core/widgets/common_header.dart';
 import '../../../core/widgets/charts.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../data/models/mentor_model.dart';
 
 export '../../../core/providers/data_providers.dart'
@@ -58,12 +59,367 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       backgroundColor: const Color(0xFF071D43),
       subtitle: 'Home',
       body: LayoutBuilder(builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 720;
+        final width = constraints.maxWidth;
+        final isDesktop = width >= 1200;
+        final isTablet = width >= 800 && width < 1200;
+        final wide = width >= 720;
+
+        if (isDesktop) {
+          return SingleChildScrollView(
+            child: AdaptiveContentContainer(
+              maxWidth: 1600,
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Row 1: Header & Quick Actions
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: _ReferenceGreeting(theme: theme, name: name)),
+                      Row(
+                        children: [
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF22D3EE),
+                              foregroundColor: const Color(0xFF071D43),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.terminal_rounded, size: 18),
+                            label: const Text('Playground IDE', style: TextStyle(fontWeight: FontWeight.w700)),
+                            onPressed: () => context.go(AppRoutes.playground),
+                          ),
+                          const SizedBox(width: 12),
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF27D9D3),
+                              foregroundColor: const Color(0xFF071D43),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.explore_rounded, size: 18),
+                            label: const Text('Explore Courses', style: TextStyle(fontWeight: FontWeight.w700)),
+                            onPressed: () => context.go(AppRoutes.courses),
+                          ),
+                          const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: BorderSide(color: Colors.white.withOpacity(0.25)),
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.videocam_rounded, size: 18, color: Color(0xFF06B6D4)),
+                            label: const Text('1-1 Interview', style: TextStyle(fontWeight: FontWeight.w600)),
+                            onPressed: () => context.go(AppRoutes.interviewHistory),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+
+                  // Row 2: Four compact KPI cards
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.school_rounded,
+                          title: 'COURSE PROGRESS',
+                          value: '${progress.round()}% completed',
+                          percent: progress,
+                          color: const Color(0xFF9652FF),
+                          onTap: () => context.go(AppRoutes.courses),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.fact_check_rounded,
+                          title: 'ATTENDANCE',
+                          value: '${attendance.round()}% present',
+                          percent: attendance,
+                          color: const Color(0xFFFFC82E),
+                          onTap: () => context.go(AppRoutes.attendance),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.insights_rounded,
+                          title: 'PERFORMANCE',
+                          value: '${performance.round()}% grade',
+                          percent: performance,
+                          color: const Color(0xFF27D9D3),
+                          onTap: () => context.go(AppRoutes.attendance),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.timer_outlined,
+                          title: 'STUDY TIME',
+                          value: '${(progress * 1.4).toStringAsFixed(1)} hrs/wk',
+                          percent: (progress * 0.9).clamp(0.0, 100.0),
+                          color: const Color(0xFF38BDF8),
+                          onTap: () => context.go(AppRoutes.calendar),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Row 3: Filter & Analytics Grid (Left 65% Time Spending Chart, Right 35% Progress & Upcoming)
+                  _ReferenceFilterBar(
+                    theme: theme,
+                    selectedDateRange: _selectedDateRange,
+                    onDateRangeChanged: (range) {
+                      setState(() => _selectedDateRange = range);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 65,
+                        child: _ReferenceCard(
+                          theme: theme,
+                          child: _ReferenceTimeChart(
+                            theme: theme,
+                            trend: trend,
+                            performance: performance,
+                            selectedDateRange: _selectedDateRange,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        flex: 35,
+                        child: _ReferenceCard(
+                          theme: theme,
+                          child: _ReferenceProgressChart(
+                            theme: theme,
+                            progress: progress,
+                            attendance: attendance,
+                            performance: performance,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Row 4: Continue Learning & Enrolled Courses (60%) + Schedule & Events (40%)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 60,
+                        child: _ReferenceCourseRow(theme: theme, courses: courses),
+                      ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        flex: 40,
+                        child: Column(
+                          children: [
+                            _ReferenceScheduleCard(theme: theme, events: events),
+                            const SizedBox(height: 16),
+                            if (mentors.isNotEmpty)
+                              _ReferenceCard(
+                                theme: theme,
+                                child: _ReferenceMentors(mentors: mentors),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Row 5: Assessments (50%) + Placements & Lower Grid (50%)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _AssessmentPerformanceRow(theme: theme, assignments: assignments, exams: exams),
+                      ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: _ReferenceLowerGrid(
+                          theme: theme,
+                          wide: true,
+                          attendanceHistory: attendanceHistory,
+                          placementOverview: placementOverview,
+                          interviewCount: interviewHistory.length,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+
+                  // Row 6: Quick Actions
+                  _ReferenceQuickActions(theme: theme, wide: true),
+                ],
+              ),
+            ),
+          );
+        }
+
+        if (isTablet) {
+          return SingleChildScrollView(
+            child: AdaptiveContentContainer(
+              maxWidth: 1100,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(child: _ReferenceGreeting(theme: theme, name: name)),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF22D3EE),
+                          foregroundColor: const Color(0xFF071D43),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(Icons.terminal_rounded, size: 18),
+                        label: const Text('Playground IDE', style: TextStyle(fontWeight: FontWeight.w700)),
+                        onPressed: () => context.go(AppRoutes.playground),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  // 2x2 KPI cards
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.school_rounded,
+                          title: 'COURSE PROGRESS',
+                          value: '${progress.round()}% completed',
+                          percent: progress,
+                          color: const Color(0xFF9652FF),
+                          onTap: () => context.go(AppRoutes.courses),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.fact_check_rounded,
+                          title: 'ATTENDANCE',
+                          value: '${attendance.round()}% present',
+                          percent: attendance,
+                          color: const Color(0xFFFFC82E),
+                          onTap: () => context.go(AppRoutes.attendance),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.insights_rounded,
+                          title: 'PERFORMANCE',
+                          value: '${performance.round()}% grade',
+                          percent: performance,
+                          color: const Color(0xFF27D9D3),
+                          onTap: () => context.go(AppRoutes.attendance),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ReferenceMetric(
+                          theme: theme,
+                          icon: Icons.timer_outlined,
+                          title: 'STUDY TIME',
+                          value: '${(progress * 1.4).toStringAsFixed(1)} hrs/wk',
+                          percent: (progress * 0.9).clamp(0.0, 100.0),
+                          color: const Color(0xFF38BDF8),
+                          onTap: () => context.go(AppRoutes.calendar),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _ReferenceFilterBar(
+                    theme: theme,
+                    selectedDateRange: _selectedDateRange,
+                    onDateRangeChanged: (range) {
+                      setState(() => _selectedDateRange = range);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _ReferenceCard(
+                    theme: theme,
+                    child: _ReferenceTimeChart(
+                      theme: theme,
+                      trend: trend,
+                      performance: performance,
+                      selectedDateRange: _selectedDateRange,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: _ReferenceCard(
+                          theme: theme,
+                          child: _ReferenceProgressChart(
+                            theme: theme,
+                            progress: progress,
+                            attendance: attendance,
+                            performance: performance,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      if (mentors.isNotEmpty)
+                        Expanded(
+                          child: _ReferenceCard(
+                            theme: theme,
+                            child: _ReferenceMentors(mentors: mentors),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  _ReferenceCourseRow(theme: theme, courses: courses),
+                  const SizedBox(height: 16),
+                  _ReferenceScheduleCard(theme: theme, events: events),
+                  const SizedBox(height: 16),
+                  _AssessmentPerformanceRow(theme: theme, assignments: assignments, exams: exams),
+                  const SizedBox(height: 16),
+                  _ReferenceLowerGrid(theme: theme, wide: true, attendanceHistory: attendanceHistory, placementOverview: placementOverview, interviewCount: interviewHistory.length),
+                  const SizedBox(height: 16),
+                  _ReferenceQuickActions(theme: theme, wide: true),
+                ],
+              ),
+            ),
+          );
+        }
+
+        // Default Mobile View
         return ListView(
           padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
           children: [
             _ReferenceGreeting(theme: theme, name: name),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            _ReferencePlaygroundBanner(onTap: () => context.go(AppRoutes.playground)),
+            const SizedBox(height: 14),
             _ReferenceMetricRow(theme: theme, progress: progress, attendance: attendance,
                 onCourses: () => context.go(AppRoutes.courses),
                 onAttendance: () => context.go(AppRoutes.attendance)),
@@ -2292,6 +2648,7 @@ class _ReferenceQuickActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = [
+      ('Playground', Icons.terminal_rounded, AppRoutes.playground),
       ('1-1 Interview', Icons.videocam_rounded, AppRoutes.interviewHistory),
       ('AI Challenge', Icons.psychology_rounded, AppRoutes.dailyChallenge),
       ('Open Roles', Icons.work_outline, AppRoutes.placementDrives),
@@ -2302,7 +2659,7 @@ class _ReferenceQuickActions extends StatelessWidget {
       ('Batch Chat', Icons.chat_bubble_outline, AppRoutes.chat),
       ('Q&A Doubts', Icons.forum_outlined, AppRoutes.qa),
     ];
-    const iconColors = [Color(0xFF23D5D2), Color(0xFFFF8A54), Color(0xFFA66AFF), Color(0xFF25D29D), Color(0xFF38BDF8), Color(0xFFEC4899), Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFF6366F1)];
+    const iconColors = [Color(0xFF22D3EE), Color(0xFF23D5D2), Color(0xFFFF8A54), Color(0xFFA66AFF), Color(0xFF25D29D), Color(0xFF38BDF8), Color(0xFFEC4899), Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFF6366F1)];
     return _ReferenceCard(
       theme: theme,
       child: Column(
@@ -2347,6 +2704,133 @@ class _ReferenceQuickActions extends StatelessWidget {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReferencePlaygroundBanner extends StatelessWidget {
+  final VoidCallback onTap;
+  const _ReferencePlaygroundBanner({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            const Color(0xFF0C3868).withOpacity(0.90),
+            const Color(0xFF0F4E8A).withOpacity(0.90),
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF22D3EE).withOpacity(0.50),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF22D3EE).withOpacity(0.15),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF22D3EE), Color(0xFF3B82F6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF22D3EE).withOpacity(0.35),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.terminal_rounded, color: Colors.white, size: 24),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              'Coding Playground',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF22D3EE).withOpacity(0.20),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: const Color(0xFF22D3EE).withOpacity(0.60)),
+                            ),
+                            child: const Text(
+                              'NEW',
+                              style: TextStyle(
+                                color: Color(0xFF22D3EE),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Online compiler for Java & Python with stdin support',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.70),
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  color: Color(0xFF22D3EE),
+                  size: 15,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

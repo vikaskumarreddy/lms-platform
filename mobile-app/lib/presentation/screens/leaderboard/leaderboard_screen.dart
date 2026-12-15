@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/data_providers.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 
 final leaderboardProvider =
@@ -191,8 +192,10 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
         bottom: false,
         left: false,
         right: false,
-        child: Column(
-          children: [
+        child: AdaptiveContentContainer(
+          maxWidth: 1200,
+          child: Column(
+            children: [
             // Top Bar: View Toggle and "How XP Works" Button
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -267,6 +270,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

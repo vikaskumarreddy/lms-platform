@@ -519,48 +519,19 @@ class _LessonAiChatSheetState extends ConsumerState<LessonAiChatSheet> {
             interactive: true,
             radius: const Radius.circular(8),
             thickness: 6,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragUpdate: (details) {
-                if (_scrollController.hasClients) {
-                  final delta = details.primaryDelta ?? 0.0;
-                  final newOffset = (_scrollController.offset - delta).clamp(
-                    0.0,
-                    _scrollController.position.maxScrollExtent,
-                  );
-                  _scrollController.jumpTo(newOffset);
+            child: ListView.builder(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
+              itemCount: _messages.length + (_sending ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index == _messages.length && _sending) {
+                  return _buildThinkingBubble();
                 }
+                final msg = _messages[index];
+                final isUser = msg['role'] == 'user';
+                return _buildMessageItem(msg['content'] ?? '', isUser);
               },
-              onVerticalDragEnd: (details) {
-                if (!_scrollController.hasClients) return;
-                final velocity = details.primaryVelocity ?? 0.0;
-                if (velocity.abs() > 80) {
-                  final flingDistance = -velocity * 0.28;
-                  final target = (_scrollController.offset + flingDistance).clamp(
-                    0.0,
-                    _scrollController.position.maxScrollExtent,
-                  );
-                  _scrollController.animateTo(
-                    target,
-                    duration: const Duration(milliseconds: 320),
-                    curve: Curves.decelerate,
-                  );
-                }
-              },
-              child: ListView.builder(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
-                itemCount: _messages.length + (_sending ? 1 : 0),
-                itemBuilder: (context, index) {
-                  if (index == _messages.length && _sending) {
-                    return _buildThinkingBubble();
-                  }
-                  final msg = _messages[index];
-                  final isUser = msg['role'] == 'user';
-                  return _buildMessageItem(msg['content'] ?? '', isUser);
-                },
-              ),
             ),
           ),
           // Quick Jump to Bottom floating button
@@ -633,19 +604,12 @@ class _LessonAiChatSheetState extends ConsumerState<LessonAiChatSheet> {
     final title = widget.lesson.heading.isNotEmpty ? widget.lesson.heading : widget.lesson.title;
     return ScrollConfiguration(
       behavior: const _AiChatScrollBehavior(),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onVerticalDragUpdate: (details) {
-          if (_scrollController.hasClients) {
-            final delta = details.primaryDelta ?? 0.0;
-            final newOffset = (_scrollController.offset - delta).clamp(
-              0.0,
-              _scrollController.position.maxScrollExtent,
-            );
-            _scrollController.jumpTo(newOffset);
-          }
-        },
+      child: Scrollbar(
+        controller: _scrollController,
+        thumbVisibility: true,
+        interactive: true,
         child: SingleChildScrollView(
+          controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(20),
           child: Column(

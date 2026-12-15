@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/providers/data_providers.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -153,18 +154,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // Calculate bottom padding so input bar is never obscured by the bottom navigation bar
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final systemBottom = MediaQuery.of(context).padding.bottom;
+    final isDesktop = MediaQuery.of(context).size.width >= 840;
     final isNavBarHidden = ref.watch(shellNavBarHiddenProvider);
-    final double composeBottomPadding = bottomInset > 0
-        ? 8.0
-        : (isNavBarHidden ? math.max(systemBottom + 8, 16.0) : 100.0);
+    final double composeBottomPadding = isDesktop
+        ? 16.0
+        : (bottomInset > 0
+            ? 8.0
+            : (isNavBarHidden ? math.max(systemBottom + 8, 16.0) : 100.0));
 
     return CommonHeaderScaffold(
       subtitle: 'Batch Community',
       showBackButton: true,
       backgroundColor: _bgDark,
-      body: Column(
-        children: [
-          // Live status bar in dark theme
+      body: AdaptiveContentContainer(
+        maxWidth: 1000,
+        child: Column(
+          children: [
+            // Live status bar in dark theme
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
@@ -362,6 +368,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

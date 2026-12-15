@@ -8,7 +8,7 @@
     Preserves database data and uploaded media volumes.
 
 .PARAMETER Service
-    Service to deploy: 'all' (default), 'backend', or 'admin' ('admin-portal').
+    Service to deploy: 'all' (default), 'flutter' ('flutter-web'), 'backend', or 'admin' ('admin-portal').
 
 .PARAMETER HostIP
     EC2 Public IP address or domain (default: 100.61.94.14).
@@ -21,6 +21,10 @@
     Deploys both backend and admin-portal.
 
 .EXAMPLE
+    .\scripts\deploy_ec2.ps1 -Service flutter
+    Deploys updated Flutter Web application with zero backend downtime.
+
+.EXAMPLE
     .\scripts\deploy_ec2.ps1 -Service backend
     Deploys only backend changes (much faster).
 
@@ -31,7 +35,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'backend', 'admin', 'admin-portal')]
+    [ValidateSet('all', 'backend', 'admin', 'admin-portal', 'flutter', 'flutter-web')]
     [string]$Service = 'all',
 
     [string]$HostIP = '100.61.94.14',
@@ -46,10 +50,13 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Map friendly service names
+$isFlutterOnly = $Service -in @('flutter', 'flutter-web')
 $composeTarget = switch ($Service) {
     'admin'        { 'admin-portal' }
     'admin-portal' { 'admin-portal' }
     'backend'      { 'backend' }
+    'flutter'      { 'admin-portal' }
+    'flutter-web'  { 'admin-portal' }
     default        { 'backend admin-portal' }
 }
 
@@ -85,6 +92,66 @@ if ($Service -eq 'all') {
 $tempArchive = "$projectRoot\deploy_temp_$(Get-Random).tar.gz"
 
 try {
+    if ($isFlutterOnly) {
+        $flutterWebDir = "$projectRoot\mobile-app\build\web"
+        if (-not (Test-Path "$flutterWebDir\index.html")) {
+            Write-Host "`nFlutter Web not built yet. Building now..." -ForegroundColor Yellow
+            Push-Location "$projectRoot\mobile-app"
+            & flutter build web --release
+            Pop-Location
+        }
+
+        Write-Host "`n[1/3] Packaging Flutter Web bundle..." -ForegroundColor Green
+        $flutterArchive = "$projectRoot\flutter_web_temp_$(Get-Random).tar.gz"
+        & tar --exclude=canvaskit -czf $flutterArchive -C $flutterWebDir .
+        if (-not (Test-Path $flutterArchive)) {
+            throw "Failed to create Flutter Web deployment archive."
+        }
+        $archiveSizeMB = [math]::Round((Get-Item $flutterArchive).Length / 1MB, 2)
+        Write-Host "      Archive created: $archiveSizeMB MB (canvaskit preserved on remote)" -ForegroundColor Gray
+
+        Write-Host "`n[2/3] Uploading Flutter Web package to EC2..." -ForegroundColor Green
+        & scp -i $KeyPath -o StrictHostKeyChecking=no -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -C -c aes128-gcm@openssh.com $flutterArchive "${User}@${HostIP}:/tmp/flutter_web.tar.gz"
+        Remove-Item -Force $flutterArchive -ErrorAction SilentlyContinue
+
+        Write-Host "`n[3/3] Extracting on EC2 and reloading Nginx..." -ForegroundColor Green
+        $remoteCommands = @"
+set -e
+echo '--> Updating Flutter Web files in $RemoteDir/flutter-web...'
+mkdir -p $RemoteDir/flutter-web
+tar --no-same-owner -xzf /tmp/flutter_web.tar.gz -C $RemoteDir/flutter-web/
+rm -f /tmp/flutter_web.tar.gz
+echo '--> Reloading Nginx...'
+docker exec lms_admin nginx -s reload || docker compose -f $RemoteDir/docker/docker-compose.yml restart admin-portal
+echo '--> Current container status:'
+docker compose -f $RemoteDir/docker/docker-compose.yml ps
+"@
+        & ssh -i $KeyPath -o StrictHostKeyChecking=no -o ServerAliveInterval=10 -o ServerAliveCountMax=6 "${User}@${HostIP}" $remoteCommands
+        if ($LASTEXITCODE -ne 0) {
+            throw "Remote deployment command failed."
+        }
+
+        # Verification & Health Check
+        Write-Host "`nVerifying service health..." -ForegroundColor Green
+        Start-Sleep -Seconds 2
+        try {
+            $flutterCheck = & ssh -i $KeyPath -o StrictHostKeyChecking=no -o ConnectTimeout=8 "${User}@${HostIP}" "curl -k -s -o /dev/null -w '%{http_code}' -H 'Host: app.axisoraforge.in' https://localhost/"
+            if ($flutterCheck -eq '200') {
+                Write-Host "      [OK] Flutter Student Web Portal: HTTP 200 UP" -ForegroundColor Green
+            }
+        } catch {
+            Write-Host "      [WARN] Could not verify Flutter Web: $_" -ForegroundColor Yellow
+        }
+
+        Write-Host "`nDeployment Finished Successfully!" -ForegroundColor Green
+        Write-Host "==========================================================" -ForegroundColor Cyan
+        Write-Host "  Flutter Web  : https://app.axisoraforge.in" -ForegroundColor White
+        Write-Host "  Admin Portal : http://${HostIP} / https://axisoraforge.in" -ForegroundColor White
+        Write-Host "  Backend API  : http://${HostIP}:8080" -ForegroundColor White
+        Write-Host "==========================================================" -ForegroundColor Cyan
+        return
+    }
+
     # 4. Create compressed package excluding build artifacts & node_modules
     Write-Host "`n[1/5] Compressing source files ($($foldersToPack -join ', '))..." -ForegroundColor Green
     $excludeArgs = @(
@@ -188,7 +255,8 @@ docker compose ps
     # 8. Success Summary
     Write-Host "`n[5/5] Deployment Finished Successfully!" -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host "  Admin Portal : http://${HostIP}" -ForegroundColor White
+    Write-Host "  Flutter Web  : https://app.axisoraforge.in" -ForegroundColor White
+    Write-Host "  Admin Portal : http://${HostIP} / https://axisoraforge.in" -ForegroundColor White
     Write-Host "  Backend API  : http://${HostIP}:8080" -ForegroundColor White
     Write-Host "  Swagger UI   : http://${HostIP}:8080/swagger-ui/index.html" -ForegroundColor White
     Write-Host "  OpenAPI Spec : http://${HostIP}/api-docs" -ForegroundColor White

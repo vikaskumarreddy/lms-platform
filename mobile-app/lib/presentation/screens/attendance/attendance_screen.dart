@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/data_providers.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 
 class AttendanceScreen extends ConsumerStatefulWidget {
@@ -279,52 +280,55 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
             right: false,
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(16, 12, 16, isNavBarHidden ? 28 : 110),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 800;
+              child: AdaptiveContentContainer(
+                maxWidth: 1440,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 800;
 
-                  final dailySection = _buildAttendanceSection(
-                    categoryTitle: 'Daily Attendance',
-                    isDaily: true,
-                    history: dailyHistory,
-                    selectedYear: _dailyYear,
-                    onYearChanged: (y) => setState(() => _dailyYear = y),
-                    selectedMonth: _dailyMonth,
-                    onMonthChanged: (m) => setState(() => _dailyMonth = m),
-                  );
-
-                  final eventSection = _buildAttendanceSection(
-                    categoryTitle: 'Event Attendance',
-                    isDaily: false,
-                    history: eventHistory,
-                    selectedYear: _eventYear,
-                    onYearChanged: (y) => setState(() => _eventYear = y),
-                    selectedMonth: _eventMonth,
-                    onMonthChanged: (m) => setState(() => _eventMonth = m),
-                  );
-
-                  if (isWide) {
-                    // Large screens: side by side
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: dailySection),
-                        const SizedBox(width: 20),
-                        Expanded(child: eventSection),
-                      ],
+                    final dailySection = _buildAttendanceSection(
+                      categoryTitle: 'Daily Attendance',
+                      isDaily: true,
+                      history: dailyHistory,
+                      selectedYear: _dailyYear,
+                      onYearChanged: (y) => setState(() => _dailyYear = y),
+                      selectedMonth: _dailyMonth,
+                      onMonthChanged: (m) => setState(() => _dailyMonth = m),
                     );
-                  } else {
-                    // Small screens: daily attendance on top, event attendance on bottom
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        dailySection,
-                        const SizedBox(height: 28),
-                        eventSection,
-                      ],
+
+                    final eventSection = _buildAttendanceSection(
+                      categoryTitle: 'Event Attendance',
+                      isDaily: false,
+                      history: eventHistory,
+                      selectedYear: _eventYear,
+                      onYearChanged: (y) => setState(() => _eventYear = y),
+                      selectedMonth: _eventMonth,
+                      onMonthChanged: (m) => setState(() => _eventMonth = m),
                     );
-                  }
-                },
+
+                    if (isWide) {
+                      // Large screens: side by side
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: dailySection),
+                          const SizedBox(width: 20),
+                          Expanded(child: eventSection),
+                        ],
+                      );
+                    } else {
+                      // Small screens: daily attendance on top, event attendance on bottom
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          dailySection,
+                          const SizedBox(height: 28),
+                          eventSection,
+                        ],
+                      );
+                    }
+                  },
+                ),
               ),
             ),
           );

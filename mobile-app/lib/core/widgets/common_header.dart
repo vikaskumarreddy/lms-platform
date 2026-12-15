@@ -375,15 +375,20 @@ class CommonHeaderScaffold extends ConsumerWidget {
     final isNavBarHidden = ref.watch(shellNavBarHiddenProvider);
     final mediaQuery = MediaQuery.of(context);
     final systemBottom = mediaQuery.padding.bottom;
+    final isDesktopOrTablet = mediaQuery.size.width >= 840.0;
 
     // Dynamic layout:
+    // On tablet & desktop (width >= 840), side navigation is used, so bottom nav is not present.
+    // On mobile:
     // When bottom nav is OPEN (!isNavBarHidden): body shrinks by barHeight+systemBottom
     //   so content never slides under the floating navbar.
     // When bottom nav is CLOSED (isNavBarHidden): body expands to full available height,
     //   only leaving room for the device system navigation bar.
-    final double bottomInset = isNavBarHidden
-        ? (systemBottom > 0 ? systemBottom : 0.0)
-        : (ModernBottomNavBar.barHeight + systemBottom);
+    final double bottomInset = isDesktopOrTablet
+        ? 0.0
+        : (isNavBarHidden
+            ? (systemBottom > 0 ? systemBottom : 0.0)
+            : (ModernBottomNavBar.barHeight + systemBottom));
 
     return Scaffold(
       backgroundColor: backgroundColor ?? const Color(0xFF071D43),

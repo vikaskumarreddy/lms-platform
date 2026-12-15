@@ -46,4 +46,7 @@ class AppRoutes {
   /// 1-on-1 Realtime Interview Room (100ms video call + live collaborative code editor)
   static const String interviewRoom = '/interview/:roomCode';
   static String interviewRoomFor(String roomCode) => '/interview/$roomCode';
+
+  /// Online Coding Playground & Compiler
+  static const String playground = '/playground';
 }

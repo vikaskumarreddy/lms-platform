@@ -59,6 +59,10 @@ class _LearningCollectionState extends ConsumerState<LearningCollection> {
       ('Locked', Icons.lock_rounded, const Color(0xFFFFCF35), lockedCount),
     ];
     final isNavBarHidden = ref.watch(shellNavBarHiddenProvider);
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isDesktop = screenWidth >= 1100;
+    final isTablet = screenWidth >= 700 && screenWidth < 1100;
+
     return ColoredBox(
       color: const Color(0xFF071D43),
       child: SafeArea(
@@ -70,24 +74,98 @@ class _LearningCollectionState extends ConsumerState<LearningCollection> {
           onRefresh: widget.onRefresh,
           color: const Color(0xFFB66BFF),
           backgroundColor: const Color(0xFF123E72),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(12, 10, 12, isNavBarHidden ? 24 : 104),
-            children: [
-              Row(children: [
-                InkWell(onTap: widget.onBack, customBorder: const CircleBorder(), child: const SizedBox(width: 42, height: 42, child: Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20))),
-                const SizedBox(width: 7),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.noun, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)), const SizedBox(height: 3), Text('Track your learning progress', style: TextStyle(color: Colors.white.withOpacity(.7), fontSize: 11))])),
-                Container(width: 43, height: 43, decoration: BoxDecoration(color: const Color(0xFF9B5CFF), borderRadius: BorderRadius.circular(13), boxShadow: [BoxShadow(color: const Color(0xFF9B5CFF).withOpacity(.45), blurRadius: 15)]), child: Icon(widget.noun == 'Lessons' ? Icons.play_lesson_outlined : Icons.menu_book_rounded, color: Colors.white, size: 23)),
-              ]),
-              const SizedBox(height: 14),
-              _LearningGlassPanel(padding: const EdgeInsets.all(6), child: Row(children: tabs.map((tab) {
-                final active = _filter == tab.$1;
-                return Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: InkWell(onTap: () => setState(() => _filter = tab.$1), borderRadius: BorderRadius.circular(12), child: AnimatedContainer(duration: const Duration(milliseconds: 180), padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2), decoration: BoxDecoration(color: active ? const Color(0xFF8B4DFF) : Colors.white.withOpacity(.06), border: Border.all(color: active ? const Color(0xFFBDA0FF) : Colors.white12), borderRadius: BorderRadius.circular(12)), child: Column(children: [Icon(tab.$2, color: active ? Colors.white : tab.$3, size: 17), const SizedBox(height: 3), Text(tab.$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: active ? Colors.white : Colors.white70, fontSize: 9, fontWeight: FontWeight.w600)), const SizedBox(height: 3), Text('${tab.$4}', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800))]))))); }).toList())),
-              const SizedBox(height: 12),
-              if (visible.isEmpty) _LearningGlassPanel(child: Padding(padding: const EdgeInsets.all(28), child: Text('No ${widget.noun.toLowerCase()} matching this filter', style: const TextStyle(color: Colors.white70, fontSize: 12)))) else ...visible.map((entry) => LearningCard(entry: entry, index: widget.entries.indexOf(entry))),
-              if (widget.footer != null) widget.footer!,
-            ],
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1500),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 28 : (isTablet ? 20 : 12),
+                  14,
+                  isDesktop ? 28 : (isTablet ? 20 : 12),
+                  (isDesktop || isTablet) ? 32 : (isNavBarHidden ? 24 : 104),
+                ),
+                children: [
+                  Row(children: [
+                    InkWell(onTap: widget.onBack, customBorder: const CircleBorder(), child: const SizedBox(width: 42, height: 42, child: Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20))),
+                    const SizedBox(width: 7),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(widget.noun, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)), const SizedBox(height: 3), Text('Track your learning progress and curriculum', style: TextStyle(color: Colors.white.withOpacity(.7), fontSize: 12))])),
+                    Container(width: 43, height: 43, decoration: BoxDecoration(color: const Color(0xFF9B5CFF), borderRadius: BorderRadius.circular(13), boxShadow: [BoxShadow(color: const Color(0xFF9B5CFF).withOpacity(.45), blurRadius: 15)]), child: Icon(widget.noun == 'Lessons' ? Icons.play_lesson_outlined : Icons.menu_book_rounded, color: Colors.white, size: 23)),
+                  ]),
+                  const SizedBox(height: 14),
+                  _LearningGlassPanel(
+                    padding: const EdgeInsets.all(6),
+                    child: Row(
+                      children: tabs.map((tab) {
+                        final active = _filter == tab.$1;
+                        return Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: InkWell(
+                              onTap: () => setState(() => _filter = tab.$1),
+                              borderRadius: BorderRadius.circular(12),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+                                decoration: BoxDecoration(
+                                  color: active ? const Color(0xFF8B4DFF) : Colors.white.withOpacity(.06),
+                                  border: Border.all(color: active ? const Color(0xFFBDA0FF) : Colors.white12),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Icon(tab.$2, color: active ? Colors.white : tab.$3, size: 18),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      tab.$1,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: active ? Colors.white : Colors.white70,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text('${tab.$4}', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (visible.isEmpty)
+                    _LearningGlassPanel(child: Padding(padding: const EdgeInsets.all(28), child: Text('No ${widget.noun.toLowerCase()} matching this filter', style: const TextStyle(color: Colors.white70, fontSize: 12))))
+                  else if (isDesktop || isTablet)
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: isDesktop ? 440.0 : 420.0,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                        childAspectRatio: isDesktop ? 1.35 : 1.30,
+                      ),
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) {
+                        final entry = visible[index];
+                        return DesktopLearningCard(
+                          entry: entry,
+                          index: widget.entries.indexOf(entry),
+                        );
+                      },
+                    )
+                  else
+                    ...visible.map((entry) => LearningCard(entry: entry, index: widget.entries.indexOf(entry))),
+                  if (widget.footer != null) widget.footer!,
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -228,6 +306,221 @@ class LearningCard extends StatelessWidget {
                             ])),
                   ])),
             )));
+  }
+}
+
+class DesktopLearningCard extends StatefulWidget {
+  final LearningEntry entry;
+  final int index;
+  const DesktopLearningCard({super.key, required this.entry, required this.index});
+
+  @override
+  State<DesktopLearningCard> createState() => _DesktopLearningCardState();
+}
+
+class _DesktopLearningCardState extends State<DesktopLearningCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = widget.entry;
+    final colors = [
+      [const Color(0xFF14457B), const Color(0xFF0C2B64)],
+      [const Color(0xFF1E5BB0), const Color(0xFF0F3B7A)],
+      [const Color(0xFF4C2A9E), const Color(0xFF1E2865)],
+      [const Color(0xFF0D5E6D), const Color(0xFF07334D)],
+    ][widget.index % 4];
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        transform: _isHovered
+            ? Matrix4.translationValues(0, -4.0, 0)
+            : Matrix4.identity(),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: colors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: _isHovered
+                ? const Color(0xFF27D9D3).withOpacity(0.85)
+                : Colors.white.withOpacity(0.12),
+            width: 1.2,
+          ),
+          boxShadow: [
+            if (_isHovered) ...[
+              BoxShadow(
+                color: const Color(0xFF27D9D3).withOpacity(0.25),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+              BoxShadow(
+                color: Colors.black.withOpacity(0.40),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ] else ...[
+              BoxShadow(
+                color: Colors.black.withOpacity(0.30),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: ValueKey('learning-item-${entry.id}'),
+              onTap: entry.onOpen,
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    // Top: Tag + Status Icon
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white.withOpacity(0.15)),
+                          ),
+                          child: Text(
+                            entry.label.toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: entry.locked
+                                ? Colors.white.withOpacity(0.10)
+                                : (entry.completed
+                                    ? const Color(0xFF10B981).withOpacity(0.20)
+                                    : const Color(0xFF27D9D3).withOpacity(0.20)),
+                          ),
+                          child: Icon(
+                            entry.locked
+                                ? Icons.lock_outline_rounded
+                                : (entry.completed
+                                    ? Icons.check_circle_rounded
+                                    : Icons.play_arrow_rounded),
+                            color: entry.locked
+                                ? Colors.white70
+                                : (entry.completed
+                                    ? const Color(0xFF10B981)
+                                    : const Color(0xFF27D9D3)),
+                            size: 19,
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    // Middle: Course Title & Detail
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w800,
+                              height: 1.25,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            entry.detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withOpacity(0.70),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Bottom: Progress bar + Action
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              entry.locked
+                                  ? 'Locked'
+                                  : (entry.completed
+                                      ? 'Completed'
+                                      : '${(entry.progress * 100).round()}% complete'),
+                              style: TextStyle(
+                                color: entry.locked
+                                    ? Colors.white60
+                                    : (entry.completed
+                                        ? const Color(0xFF10B981)
+                                        : const Color(0xFF27D9D3)),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              color: _isHovered ? const Color(0xFF27D9D3) : Colors.white70,
+                              size: 16,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: entry.locked ? 0.0 : entry.progress.clamp(0.0, 1.0),
+                            minHeight: 5,
+                            color: entry.completed
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFF27D9D3),
+                            backgroundColor: Colors.white.withOpacity(0.15),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

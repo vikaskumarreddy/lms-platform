@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/common_header.dart';
 import '../../../core/constants/routes.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/providers/router_provider.dart';
 import '../../../core/providers/notification_preferences_provider.dart';
 import '../../../core/providers/auth_provider.dart';
@@ -28,8 +29,13 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
         children: [
-          // 1. Account Section
-          _sectionHeader('ACCOUNT'),
+          AdaptiveContentContainer(
+            maxWidth: 800,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Account Section
+                _sectionHeader('ACCOUNT'),
           Container(
             decoration: BoxDecoration(
               color: _cardDark.withOpacity(0.70),
@@ -297,6 +303,9 @@ class SettingsScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+              ],
+            ),
+          ),
               ],
             ),
           ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/services/api_service.dart';
 import '../../../data/models/event_model.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 import '../browser/in_app_browser_screen.dart';
 
@@ -226,9 +227,31 @@ class _CalendarScreenState extends State<CalendarScreen> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(17, 12, 17, 90),
                   children: [
-                    _buildReferenceMonthCard(),
-                    const SizedBox(height: 15),
-                    _buildReferenceTodayPanel(),
+                    AdaptiveContentContainer(
+                      maxWidth: 1400,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          if (constraints.maxWidth >= 900) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 55, child: _buildReferenceMonthCard()),
+                                const SizedBox(width: 20),
+                                Expanded(flex: 45, child: _buildReferenceTodayPanel()),
+                              ],
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildReferenceMonthCard(),
+                              const SizedBox(height: 15),
+                              _buildReferenceTodayPanel(),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
                   ],
                 ),
         ),

@@ -301,9 +301,10 @@ public class CodingPlatformService {
             return out;
         }
 
-        // Custom input mode
-        if (req.customInput != null && !req.customInput.trim().isEmpty()) {
-            CodeExecutionService.TestCaseRun run = executionService.executeCustomInput(req.language, effectiveCode, req.customInput);
+        // Custom input mode or playground mode (no questionId or custom input provided)
+        if (req.customInput != null || req.questionId == null || req.questionId <= 0) {
+            String input = req.customInput != null ? req.customInput : "";
+            CodeExecutionService.TestCaseRun run = executionService.executeCustomInput(req.language, effectiveCode, input);
             CodeExecutionService.ExecutionSummary summary = new CodeExecutionService.ExecutionSummary();
             summary.totalTestCases = 1;
             summary.passedTestCases = run.status == CodeExecutionService.Status.SUCCESS ? 1 : 0;

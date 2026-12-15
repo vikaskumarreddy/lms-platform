@@ -101,20 +101,21 @@ void main() {
     expect(find.text('Dashboard'), findsOneWidget);
     expect(find.text('Courses'), findsOneWidget);
     expect(find.text('Placements'), findsOneWidget);
+    expect(find.text('Playground'), findsOneWidget);
     expect(find.text('Attendance'), findsOneWidget);
     expect(find.text('Q&A'), findsOneWidget);
     expect(find.text('Notes'), findsOneWidget);
-    expect(find.text('Bookmarks'), findsOneWidget);
 
     // Scroll to check items further down the drawer
-    await tester.drag(find.byType(AppDrawer), const Offset(0, -300));
+    await tester.drag(find.byType(AppDrawer), const Offset(0, -450));
     await tester.pumpAndSettle();
+    expect(find.text('Bookmarks'), findsOneWidget);
     expect(find.text('Certificates'), findsOneWidget);
-    expect(find.text('Settings'), findsOneWidget);
 
-    // Verify Theme mode toggle switch exists
-    await tester.drag(find.byType(AppDrawer), const Offset(0, -300));
+    // Scroll to check Account items and Theme mode toggle
+    await tester.drag(find.byType(AppDrawer), const Offset(0, -450));
     await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
     expect(find.byType(Switch), findsOneWidget);
   });
 

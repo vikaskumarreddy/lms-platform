@@ -6,6 +6,7 @@ import '../../../core/providers/notifications_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import 'package:lms_student_app/data/models/notification_item.dart';
 import '../../../data/services/api_client.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
@@ -76,27 +77,30 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               ? items
               : items.where((n) => n.type == _selectedFilter).toList();
 
-          return Column(
-            children: [
-              _filterChips(),
-              Expanded(
-                child: RefreshIndicator(
-                  onRefresh: () async {
-                    ref.refresh(notificationsProvider.future);
-                    ref.refresh(unreadCountProvider.future);
-                  },
-                  child: filtered.isEmpty
-                      ? _noResultsState()
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            return _notificationCard(filtered[index]);
-                          },
-                        ),
+          return AdaptiveContentContainer(
+            maxWidth: 1000,
+            child: Column(
+              children: [
+                _filterChips(),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () async {
+                      ref.refresh(notificationsProvider.future);
+                      ref.refresh(unreadCountProvider.future);
+                    },
+                    child: filtered.isEmpty
+                        ? _noResultsState()
+                        : ListView.builder(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: filtered.length,
+                            itemBuilder: (context, index) {
+                              return _notificationCard(filtered[index]);
+                            },
+                          ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),

@@ -128,6 +128,13 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                     route: AppRoutes.exams,
                   ),
                   _drawerItem(
+                    icon: Icons.terminal_rounded,
+                    iconColor: const Color(0xFF27D9D3),
+                    title: 'Playground',
+                    route: AppRoutes.playground,
+                    badge: 'NEW',
+                  ),
+                  _drawerItem(
                     icon: Icons.fact_check_rounded,
                     iconColor: const Color(0xFF10B981),
                     title: 'Attendance',
@@ -409,15 +416,16 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
     required Color iconColor,
     required String title,
     required String route,
+    String? badge,
   }) {
     final isCurrent = GoRouterState.of(context).uri.toString().startsWith(route);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
+      padding: const EdgeInsets.only(bottom: 2),
       child: InkWell(
         onTap: () => _go(route),
         borderRadius: BorderRadius.circular(14),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: isCurrent
                 ? const Color(0xFF14457B).withOpacity(0.50)
@@ -451,6 +459,23 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                   ),
                 ),
               ),
+              if (badge != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: iconColor.withOpacity(0.20),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: iconColor.withOpacity(0.60)),
+                  ),
+                  child: Text(
+                    badge,
+                    style: TextStyle(
+                      color: iconColor,
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

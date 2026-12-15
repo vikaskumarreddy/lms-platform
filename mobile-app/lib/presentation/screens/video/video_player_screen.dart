@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/providers/data_providers.dart';
+import '../../../core/responsive/responsive.dart';
 import '../../../core/widgets/common_header.dart';
 import '../../../data/models/lesson.dart';
 import '../../../core/services/api_service.dart';
@@ -459,6 +460,15 @@ class _LessonPlayerScreenState extends ConsumerState<LessonPlayerScreen> {
       ],
       body: LayoutBuilder(
         builder: (context, constraints) {
+          if (constraints.maxWidth >= 960) {
+            return _buildDesktopStudioLayout(
+              lesson,
+              primaryColor,
+              secondaryColor,
+              isNavBarHidden,
+              constraints,
+            );
+          }
           return Stack(
             children: [
               // ── Base layer: heading, duration, PDF notes, and action buttons ──
@@ -531,6 +541,290 @@ class _LessonPlayerScreenState extends ConsumerState<LessonPlayerScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildDesktopStudioLayout(
+    Lesson lesson,
+    Color primaryColor,
+    Color secondaryColor,
+    bool isNavBarHidden,
+    BoxConstraints constraints,
+  ) {
+    final hasVideo = lesson.videoUrl.trim().isNotEmpty;
+
+    return AdaptiveContentContainer(
+      maxWidth: 1600,
+      padding: const EdgeInsets.all(24),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Main Content: Video (top) + Notes (bottom) ──
+          Expanded(
+            flex: 65,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasVideo) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(0xFF27D9D3).withOpacity(0.3),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.5),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: KeyedSubtree(
+                          key: _videoKey,
+                          child: _buildVideoPlayer(lesson),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                Expanded(
+                  child: lesson.isHtmlNotes
+                      ? _buildHtmlNotesSection(primaryColor,
+                          fill: true, isNavBarHidden: isNavBarHidden)
+                      : _buildPdfNotesSection(primaryColor,
+                          fill: true, isNavBarHidden: isNavBarHidden),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          // ── Studio Sidebar: Info, Quick Actions, Playlist/Next ──
+          SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Lesson Details Card
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0C2B64).withOpacity(0.6),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFF1E4E8C).withOpacity(0.4),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF27D9D3).withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFF27D9D3).withOpacity(0.3),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.schedule,
+                                      size: 14, color: Color(0xFF27D9D3)),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    lesson.duration,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Spacer(),
+                            if (_isCompleted)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981).withOpacity(0.2),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFF10B981).withOpacity(0.4),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.check_circle,
+                                        size: 14, color: Color(0xFF10B981)),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Completed',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF10B981),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          lesson.heading,
+                          style: const TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        if (lesson.title.isNotEmpty && lesson.title != lesson.heading) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            lesson.title,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF27D9D3),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Actions Panel
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0C2B64).withOpacity(0.4),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFF1E4E8C).withOpacity(0.3),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'ACTIONS',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                            color: Colors.white54,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildCompleteLessonCard(lesson),
+                        const SizedBox(height: 10),
+                        _buildBookmarkCard(lesson),
+                        if (!kIsWeb) ...[
+                          const SizedBox(height: 10),
+                          _buildDownloadPdfCard(lesson),
+                          if (hasVideo && !lesson.isLocked) ...[
+                            const SizedBox(height: 10),
+                            _buildSaveOfflineCard(lesson),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  // Up Next Card
+                  if (lesson.nextLessonTitle != null && lesson.nextLessonTitle!.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: _completeAndNavigateNext,
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              const Color(0xFF6366F1).withOpacity(0.2),
+                              const Color(0xFF27D9D3).withOpacity(0.1),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: const Color(0xFF6366F1).withOpacity(0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6366F1).withOpacity(0.3),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.skip_next_rounded,
+                                color: Color(0xFF27D9D3),
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'UP NEXT',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1,
+                                      color: Color(0xFF27D9D3),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    lesson.nextLessonTitle!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.arrow_forward_ios_rounded,
+                                size: 14, color: Colors.white54),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

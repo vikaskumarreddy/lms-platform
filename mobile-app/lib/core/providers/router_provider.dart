@@ -43,6 +43,7 @@ import '../../presentation/screens/placement/support_request_screen.dart';
 import '../../presentation/screens/browser/in_app_browser_screen.dart';
 import '../../presentation/screens/assessment/assessment_paper_screen.dart';
 import '../../presentation/screens/main_shell_screen.dart';
+import '../../presentation/screens/playground/playground_screen.dart';
 
 final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.light);
 
@@ -193,6 +194,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           _animatedRoute(path: AppRoutes.placementDrives, builder: (context, state) => PlacementDrivesScreen(initialFilter: _placementFilter(state.uri.queryParameters['filter']))),
           _animatedRoute(path: AppRoutes.calendar, builder: (context, state) => const CalendarScreen()),
           _animatedRoute(path: AppRoutes.assignments, builder: (context, state) => const AssignmentsScreen()),
+          _animatedRoute(path: AppRoutes.playground, builder: (context, state) => const PlaygroundScreen()),
           _animatedRoute(path: AppRoutes.exams, builder: (context, state) => const ExamsScreen()),
           _animatedRoute(path: AppRoutes.certificates, builder: (context, state) => const CertificatesScreen()),
           _animatedRoute(path: AppRoutes.resumeBuilder, builder: (context, state) => const ResumeBuilderScreen()),

@@ -2468,4 +2468,45 @@ class ApiService {
     }
     return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
   }
+
+  /// Execute code in the real-time online compiler backend
+  Future<Map<String, dynamic>> runCode({
+    required String language,
+    required String code,
+    String? customInput,
+    int? questionId,
+  }) async {
+    final payload = {
+      'language': language.toLowerCase(),
+      'code': code,
+      'sourceCode': code,
+      'customInput': customInput ?? '',
+      if (questionId != null) 'questionId': questionId,
+    };
+    final response = await http.post(
+      Uri.parse('$baseUrl/coding/run'),
+      headers: await _getHeaders(),
+      body: jsonEncode(payload),
+    ).timeout(const Duration(seconds: 25));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (response.body.isEmpty) {
+        return <String, dynamic>{
+          'success': false,
+          'error': 'Empty response from execution engine'
+        };
+      }
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    }
+    try {
+      final errMap = jsonDecode(response.body);
+      if (errMap is Map) {
+        return Map<String, dynamic>.from(errMap);
+      }
+    } catch (_) {}
+    return {
+      'success': false,
+      'verdict': 'SYSTEM_ERROR',
+      'error': 'Execution failed with HTTP status ${response.statusCode}',
+    };
+  }
 }
