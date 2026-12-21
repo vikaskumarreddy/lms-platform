@@ -1,0 +1,170 @@
+name: axisora-media-engine
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-axisora_media}
+      POSTGRES_USER: ${POSTGRES_USER:-axisora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-axisora_dev_pass}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-axisora} -d ${POSTGRES_DB:-axisora_media}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-axisora}:${POSTGRES_PASSWORD:-axisora_dev_pass}@postgres:5432/${POSTGRES_DB:-axisora_media}
+      REDIS_URL: redis://redis:6379/0
+      LOCAL_STORAGE_PATH: /data/media
+      TEMP_STORAGE_PATH: /data/tmp
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200,http://localhost:80}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-64-chars-minimum-ok}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-dev-only-n8n-webhook-secret-change-in-production}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@axisoraforge.in}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-Axisora@2026!}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-Axisora Forge Admin}
+    ports:
+      - "8000:8000"
+    volumes:
+      - media_data:/data/media
+      - temp_data:/data/tmp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  worker-jobs:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.worker", "default", "research", "publishing", "analytics"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-axisora}:${POSTGRES_PASSWORD:-axisora_dev_pass}@postgres:5432/${POSTGRES_DB:-axisora_media}
+      REDIS_URL: redis://redis:6379/0
+      LOCAL_STORAGE_PATH: /data/media
+      TEMP_STORAGE_PATH: /data/tmp
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-64-chars-minimum-ok}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-dev-only-n8n-webhook-secret-change-in-production}
+    volumes:
+      - media_data:/data/media
+      - temp_data:/data/tmp
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker-render:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.render
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.worker", "render", "audio", "qa"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-axisora}:${POSTGRES_PASSWORD:-axisora_dev_pass}@postgres:5432/${POSTGRES_DB:-axisora_media}
+      REDIS_URL: redis://redis:6379/0
+      LOCAL_STORAGE_PATH: /data/media
+      TEMP_STORAGE_PATH: /data/tmp
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-64-chars-minimum-ok}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-dev-only-n8n-webhook-secret-change-in-production}
+    volumes:
+      - media_data:/data/media
+      - temp_data:/data/tmp
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "4200:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: 5678
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Asia/Kolkata}
+      TZ: ${GENERIC_TIMEZONE:-Asia/Kolkata}
+      AXISORA_API_URL: http://backend:8000
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-dev-only-n8n-webhook-secret-change-in-production}
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  media_data:
+  temp_data:
+  n8n_data:

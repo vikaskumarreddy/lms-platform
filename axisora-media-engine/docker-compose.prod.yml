@@ -1,0 +1,55 @@
+# Production Compose Override for https://studio.axisoraforge.in
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Binds ONLY to 127.0.0.1 non-conflicting high ports so existing LMS apps on the EC2 host are completely untouched!
+
+services:
+  postgres:
+    ports: []  # Internal Docker network only in production!
+    restart: always
+
+  redis:
+    ports: []  # Internal Docker network only in production!
+    restart: always
+
+  backend:
+    ports:
+      - "127.0.0.1:8100:8000"
+    environment:
+      APP_ENV: production
+      APP_DOMAIN: studio.axisoraforge.in
+      API_PUBLIC_URL: https://studio.axisoraforge.in
+      FRONTEND_PUBLIC_URL: https://studio.axisoraforge.in
+      CORS_ORIGINS: https://studio.axisoraforge.in
+      YOUTUBE_REDIRECT_URI: https://studio.axisoraforge.in/api/publishing/oauth/youtube/callback
+      INSTAGRAM_REDIRECT_URI: https://studio.axisoraforge.in/api/publishing/oauth/instagram/callback
+    restart: always
+
+  worker-jobs:
+    environment:
+      APP_ENV: production
+      APP_DOMAIN: studio.axisoraforge.in
+      API_PUBLIC_URL: https://studio.axisoraforge.in
+      FRONTEND_PUBLIC_URL: https://studio.axisoraforge.in
+    restart: always
+
+  worker-render:
+    environment:
+      APP_ENV: production
+      APP_DOMAIN: studio.axisoraforge.in
+      API_PUBLIC_URL: https://studio.axisoraforge.in
+      FRONTEND_PUBLIC_URL: https://studio.axisoraforge.in
+    restart: always
+
+  frontend:
+    ports:
+      - "127.0.0.1:4201:80"
+    restart: always
+
+  n8n:
+    ports:
+      - "127.0.0.1:5679:5678"
+    environment:
+      N8N_HOST: studio.axisoraforge.in
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://studio.axisoraforge.in/n8n/
+    restart: always

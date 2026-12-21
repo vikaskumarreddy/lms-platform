@@ -1,0 +1,134 @@
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, require_roles
+from app.core.database import get_db
+from app.models.content import ContentCategory, Series
+from app.models.user import User
+
+router = APIRouter(prefix="/api/categories", tags=["categories"])
+
+
+class CategoryCreate(BaseModel):
+    slug: str
+    name: str
+    description: str = ""
+    color_hex: str = "#FF6B2B"
+    target_audience: str = "Indian engineering students & developers"
+    default_duration_sec: int = 55
+    default_language: str = "telugu-english"
+
+
+class SeriesCreate(BaseModel):
+    category_id: int
+    slug: str
+    name: str
+    description: str = ""
+    prompt_template: str = ""
+    tone: str = "funny, relatable, conversational"
+    default_duration_sec: int = 55
+    default_language: str = "telugu-english"
+    default_background_slug: str = "dev-office"
+    default_characters: list[str] = []
+    example_concepts: list[str] = []
+
+
+@router.get("")
+def list_categories(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    cats = db.query(ContentCategory).order_by(ContentCategory.id).all()
+    return [
+        {
+            "id": c.id,
+            "slug": c.slug,
+            "name": c.name,
+            "description": c.description,
+            "color_hex": c.color_hex,
+            "icon": c.icon,
+            "target_audience": c.target_audience,
+            "default_duration_sec": c.default_duration_sec,
+            "default_language": c.default_language,
+            "is_active": c.is_active,
+            "series_count": len(c.series),
+            "series": [
+                {
+                    "id": s.id,
+                    "slug": s.slug,
+                    "name": s.name,
+                    "description": s.description,
+                    "prompt_template": s.prompt_template,
+                    "tone": s.tone,
+                    "default_duration_sec": s.default_duration_sec,
+                    "default_language": s.default_language,
+                    "default_background_slug": s.default_background_slug,
+                    "default_characters": s.default_characters,
+                    "example_concepts": s.example_concepts,
+                    "is_active": s.is_active,
+                }
+                for s in c.series
+            ],
+        }
+        for c in cats
+    ]
+
+
+@router.post("", status_code=201)
+def create_category(body: CategoryCreate, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
+    if db.query(ContentCategory).filter(ContentCategory.slug == body.slug).first():
+        raise HTTPException(status_code=400, detail="Category slug already exists")
+    c = ContentCategory(**body.model_dump())
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return {"id": c.id, "slug": c.slug, "name": c.name}
+
+
+@router.get("/series")
+def list_series(category_id: Optional[int] = None, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    q = db.query(Series)
+    if category_id:
+        q = q.filter(Series.category_id == category_id)
+    return [
+        {
+            "id": s.id,
+            "category_id": s.category_id,
+            "slug": s.slug,
+            "name": s.name,
+            "description": s.description,
+            "prompt_template": s.prompt_template,
+            "tone": s.tone,
+            "default_duration_sec": s.default_duration_sec,
+            "default_language": s.default_language,
+            "default_background_slug": s.default_background_slug,
+            "default_characters": s.default_characters,
+            "example_concepts": s.example_concepts,
+            "is_active": s.is_active,
+        }
+        for s in q.order_by(Series.id).all()
+    ]
+
+
+@router.post("/series", status_code=201)
+def create_series(body: SeriesCreate, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
+    if db.query(Series).filter(Series.slug == body.slug).first():
+        raise HTTPException(status_code=400, detail="Series slug already exists")
+    s = Series(**body.model_dump())
+    db.add(s)
+    db.commit()
+    db.refresh(s)
+    return {"id": s.id, "slug": s.slug, "name": s.name}
+
+
+@router.patch("/series/{series_id}")
+def update_series(series_id: int, body: dict, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
+    s = db.query(Series).filter(Series.id == series_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="Series not found")
+    for field in ("name", "description", "prompt_template", "tone", "default_duration_sec", "default_language", "default_background_slug", "is_active"):
+        if field in body:
+            setattr(s, field, body[field])
+    db.commit()
+    db.refresh(s)
+    return {"id": s.id, "name": s.name, "prompt_template": s.prompt_template, "is_active": s.is_active}

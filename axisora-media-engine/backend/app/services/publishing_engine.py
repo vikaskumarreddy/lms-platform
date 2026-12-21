@@ -1,0 +1,547 @@
+import hashlib
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from urllib.parse import urlencode
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.redis_client import distributed_lock
+from app.core.security import decrypt_secret, encrypt_secret
+from app.models.media import Video, VideoApproval
+from app.models.publishing import PlatformAccount, PublishingJob
+from app.services.credentials import get_credential
+from app.services.notifications import create_notification
+from app.services.storage import get_storage
+
+logger = logging.getLogger(__name__)
+
+YOUTUBE_SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+]
+
+INSTAGRAM_SCOPES = [
+    "instagram_basic",
+    "instagram_content_publish",
+    "instagram_manage_insights",
+    "pages_show_list",
+    "pages_read_engagement",
+]
+
+
+def make_idempotency_key(video_id: int, platform: str, account_id: Optional[int] = None) -> str:
+    raw = f"axisora:{video_id}:{platform.lower()}:{account_id or 'default'}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def build_youtube_oauth_url(state: str, db: Optional[Session] = None) -> dict:
+    yt_cid = get_credential(db, "YOUTUBE_CLIENT_ID")
+    yt_sec = get_credential(db, "YOUTUBE_CLIENT_SECRET")
+    yt_redir = get_credential(db, "YOUTUBE_REDIRECT_URI", settings.YOUTUBE_REDIRECT_URI)
+    if not yt_cid or not yt_sec:
+        return {
+            "configured": False,
+            "auth_url": None,
+            "message": "Enter YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET in Settings → Credentials (stored encrypted in PostgreSQL).",
+        }
+    params = {
+        "client_id": yt_cid,
+        "redirect_uri": yt_redir,
+        "response_type": "code",
+        "scope": " ".join(YOUTUBE_SCOPES),
+        "access_type": "offline",
+        "prompt": "consent",
+        "state": state,
+    }
+    return {"configured": True, "auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"}
+
+
+def exchange_youtube_code(db: Session, code: str) -> PlatformAccount:
+    yt_cid = get_credential(db, "YOUTUBE_CLIENT_ID")
+    yt_sec = get_credential(db, "YOUTUBE_CLIENT_SECRET")
+    yt_redir = get_credential(db, "YOUTUBE_REDIRECT_URI", settings.YOUTUBE_REDIRECT_URI)
+    if not yt_cid or not yt_sec:
+        raise RuntimeError("YouTube OAuth client credentials are not configured in Settings → Credentials.")
+    with httpx.Client(timeout=20.0) as client:
+        tok_resp = client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": yt_cid,
+                "client_secret": yt_sec,
+                "redirect_uri": yt_redir,
+                "grant_type": "authorization_code",
+            },
+        )
+        tok_resp.raise_for_status()
+        tok = tok_resp.json()
+        access_token = tok["access_token"]
+        refresh_token = tok.get("refresh_token", "")
+        expires_in = int(tok.get("expires_in", 3600))
+
+        ch_resp = client.get(
+            "https://www.googleapis.com/youtube/v3/channels",
+            params={"part": "snippet,statistics", "mine": "true"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        ch_resp.raise_for_status()
+        items = ch_resp.json().get("items", [])
+        ch_id = items[0]["id"] if items else ""
+        ch_name = items[0]["snippet"]["title"] if items else "YouTube Channel"
+
+    acct = db.query(PlatformAccount).filter(PlatformAccount.platform == "youtube", PlatformAccount.external_account_id == ch_id).first()
+    if not acct:
+        acct = PlatformAccount(platform="youtube", external_account_id=ch_id)
+        db.add(acct)
+    acct.account_name = ch_name
+    acct.access_token_enc = encrypt_secret(access_token)
+    if refresh_token:
+        acct.refresh_token_enc = encrypt_secret(refresh_token)
+    acct.token_expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+    acct.scopes = YOUTUBE_SCOPES
+    acct.status = "connected"
+    acct.last_error = ""
+    db.commit()
+    db.refresh(acct)
+    return acct
+
+
+def _refresh_youtube_token(db: Session, acct: PlatformAccount) -> str:
+    access_token = decrypt_secret(acct.access_token_enc)
+    if acct.token_expires_at and acct.token_expires_at > datetime.now(timezone.utc) + timedelta(minutes=2) and access_token:
+        return access_token
+    refresh_token = decrypt_secret(acct.refresh_token_enc)
+    yt_cid = get_credential(db, "YOUTUBE_CLIENT_ID")
+    yt_sec = get_credential(db, "YOUTUBE_CLIENT_SECRET")
+    if not refresh_token or not yt_cid:
+        acct.status = "expired"
+        acct.last_error = "Refresh token missing; administrator must re-authorize YouTube."
+        db.commit()
+        raise RuntimeError(acct.last_error)
+
+    with httpx.Client(timeout=20.0) as client:
+        resp = client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "client_id": yt_cid,
+                "client_secret": yt_sec,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            },
+        )
+        resp.raise_for_status()
+        tok = resp.json()
+    new_access = tok["access_token"]
+    acct.access_token_enc = encrypt_secret(new_access)
+    acct.token_expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(tok.get("expires_in", 3600)))
+    acct.status = "connected"
+    acct.last_error = ""
+    db.commit()
+    return new_access
+
+
+def build_instagram_oauth_url(state: str, db: Optional[Session] = None) -> dict:
+    ig_id = get_credential(db, "INSTAGRAM_APP_ID")
+    ig_sec = get_credential(db, "INSTAGRAM_APP_SECRET")
+    ig_redir = get_credential(db, "INSTAGRAM_REDIRECT_URI", settings.INSTAGRAM_REDIRECT_URI)
+    ig_ver = get_credential(db, "INSTAGRAM_GRAPH_VERSION", settings.INSTAGRAM_GRAPH_VERSION)
+    if not ig_id or not ig_sec:
+        return {
+            "configured": False,
+            "auth_url": None,
+            "message": "Enter INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET in Settings → Credentials (stored encrypted in PostgreSQL).",
+        }
+    params = {
+        "client_id": ig_id,
+        "redirect_uri": ig_redir,
+        "response_type": "code",
+        "scope": ",".join(INSTAGRAM_SCOPES),
+        "state": state,
+    }
+    return {"configured": True, "auth_url": f"https://www.facebook.com/{ig_ver}/dialog/oauth?{urlencode(params)}"}
+
+
+def exchange_instagram_code(db: Session, code: str) -> PlatformAccount:
+    ig_app_id = get_credential(db, "INSTAGRAM_APP_ID")
+    ig_app_sec = get_credential(db, "INSTAGRAM_APP_SECRET")
+    ig_redir = get_credential(db, "INSTAGRAM_REDIRECT_URI", settings.INSTAGRAM_REDIRECT_URI)
+    if not ig_app_id or not ig_app_sec:
+        raise RuntimeError("Instagram App credentials are not configured in Settings → Credentials.")
+    ver = get_credential(db, "INSTAGRAM_GRAPH_VERSION", settings.INSTAGRAM_GRAPH_VERSION)
+    with httpx.Client(timeout=20.0) as client:
+        # Short-lived user token
+        r1 = client.get(
+            f"https://graph.facebook.com/{ver}/oauth/access_token",
+            params={
+                "client_id": ig_app_id,
+                "redirect_uri": ig_redir,
+                "client_secret": ig_app_sec,
+                "code": code,
+            },
+        )
+        r1.raise_for_status()
+        short_tok = r1.json()["access_token"]
+
+        # Exchange for long-lived token (60 days)
+        r2 = client.get(
+            f"https://graph.facebook.com/{ver}/oauth/access_token",
+            params={
+                "grant_type": "fb_exchange_token",
+                "client_id": ig_app_id,
+                "client_secret": ig_app_sec,
+                "fb_exchange_token": short_tok,
+            },
+        )
+        r2.raise_for_status()
+        long_data = r2.json()
+        long_tok = long_data["access_token"]
+        expires_in = int(long_data.get("expires_in", 60 * 86400))
+
+        # Discover linked Instagram Business account via Pages
+        pages_resp = client.get(
+            f"https://graph.facebook.com/{ver}/me/accounts",
+            params={"fields": "id,name,instagram_business_account{id,username}", "access_token": long_tok},
+        )
+        pages_resp.raise_for_status()
+        ig_id = ""
+        ig_name = "Instagram Professional Account"
+        for page in pages_resp.json().get("data", []):
+            iba = page.get("instagram_business_account")
+            if iba and iba.get("id"):
+                ig_id = iba["id"]
+                ig_name = f"@{iba.get('username', 'instagram')}"
+                break
+
+        if not ig_id:
+            raise RuntimeError("No linked Instagram Professional/Business account found on your Meta Pages.")
+
+    acct = db.query(PlatformAccount).filter(PlatformAccount.platform == "instagram", PlatformAccount.external_account_id == ig_id).first()
+    if not acct:
+        acct = PlatformAccount(platform="instagram", external_account_id=ig_id)
+        db.add(acct)
+    acct.account_name = ig_name
+    acct.access_token_enc = encrypt_secret(long_tok)
+    acct.token_expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+    acct.scopes = INSTAGRAM_SCOPES
+    acct.status = "connected"
+    acct.last_error = ""
+    db.commit()
+    db.refresh(acct)
+    return acct
+
+
+def _assert_video_approved(db: Session, video: Video) -> None:
+    """Enforce strict APPROVAL-FIRST gate with version hash matching."""
+    if not video.qa_passed:
+        raise ValueError("Video has not passed mandatory automated QA checks (80/100 threshold) and cannot be published.")
+    if video.approval_status != "Approved":
+        raise ValueError(f"APPROVAL-FIRST BLOCK: Video approval status is '{video.approval_status}'. Explicit human approval is required before publishing.")
+    active = (
+        db.query(VideoApproval)
+        .filter(
+            VideoApproval.video_id == video.id,
+            VideoApproval.is_active.is_(True),
+            VideoApproval.decision == "approved",
+        )
+        .order_by(VideoApproval.decided_at.desc())
+        .first()
+    )
+    if not active:
+        raise ValueError("APPROVAL-FIRST BLOCK: No active approval record found for this video version.")
+    if active.video_version_hash != video.video_version_hash or active.metadata_hash != video.metadata_hash:
+        raise ValueError("APPROVAL-FIRST BLOCK: Video or metadata changed after approval. Re-approve the latest version before publishing.")
+
+
+def enqueue_publishing_job(
+    db: Session,
+    video: Video,
+    platform: str,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    hashtags: Optional[list[str]] = None,
+    tags: Optional[list[str]] = None,
+    privacy_status: str = "private",
+    scheduled_for: Optional[datetime] = None,
+    platform_account_id: Optional[int] = None,
+) -> tuple[PublishingJob, bool]:
+    """Create an idempotent publishing job. STRICTLY enforces Approval-First gate."""
+    _assert_video_approved(db, video)
+
+    platform = platform.lower()
+    if platform not in ("youtube", "instagram"):
+        raise ValueError("Platform must be 'youtube' or 'instagram'.")
+
+    acct = None
+    if platform_account_id:
+        acct = db.query(PlatformAccount).filter(PlatformAccount.id == platform_account_id, PlatformAccount.platform == platform).first()
+    else:
+        acct = db.query(PlatformAccount).filter(PlatformAccount.platform == platform, PlatformAccount.status == "connected").first()
+
+    idem_key = make_idempotency_key(video.id, platform, acct.id if acct else None)
+    existing = db.query(PublishingJob).filter(PublishingJob.idempotency_key == idem_key).first()
+    if existing:
+        return existing, False
+
+    meta = video.metadata_pack or {}
+    default_title = meta.get("youtube_title") if platform == "youtube" else video.title
+    default_desc = meta.get("description") if platform == "youtube" else meta.get("instagram_caption", "")
+
+    status = "Scheduled" if acct and acct.status == "connected" else "Awaiting Authorization"
+    job = PublishingJob(
+        video_id=video.id,
+        platform_account_id=acct.id if acct else None,
+        platform=platform,
+        idempotency_key=idem_key,
+        title=(title or default_title or video.title)[:255],
+        description=description if description is not None else (default_desc or ""),
+        hashtags=hashtags if hashtags is not None else (meta.get("hashtags") or []),
+        tags=tags if tags is not None else (meta.get("tags") or []),
+        privacy_status=privacy_status,
+        scheduled_for=scheduled_for or datetime.now(timezone.utc),
+        status=status,
+        last_error="" if acct else f"No authorized {platform.title()} account connected. Connect in Publishing Studio.",
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job, True
+
+
+def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: PlatformAccount) -> dict:
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    from googleapiclient.http import MediaFileUpload
+
+    access_token = _refresh_youtube_token(db, acct)
+    refresh_token = decrypt_secret(acct.refresh_token_enc)
+    creds = Credentials(
+        token=access_token,
+        refresh_token=refresh_token or None,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=get_credential(db, "YOUTUBE_CLIENT_ID"),
+        client_secret=get_credential(db, "YOUTUBE_CLIENT_SECRET"),
+        scopes=YOUTUBE_SCOPES,
+    )
+    yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+    storage = get_storage()
+    local_mp4 = storage.get_local_path(video.video_storage_key)
+
+    desc_full = job.description
+    if job.hashtags:
+        desc_full = f"{desc_full}\n\n{' '.join(job.hashtags)}"
+
+    status_body: dict = {"privacyStatus": job.privacy_status, "selfDeclaredMadeForKids": False}
+    if job.scheduled_for and job.scheduled_for > datetime.now(timezone.utc) + timedelta(minutes=5):
+        status_body["privacyStatus"] = "private"
+        status_body["publishAt"] = job.scheduled_for.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    body = {
+        "snippet": {
+            "title": job.title[:100],
+            "description": desc_full[:5000],
+            "tags": job.tags[:30],
+            "categoryId": "28",  # Science & Technology
+            "defaultLanguage": "en-IN",
+        },
+        "status": status_body,
+    }
+    media = MediaFileUpload(str(local_mp4), mimetype="video/mp4", chunksize=4 * 1024 * 1024, resumable=True)
+    req = yt.videos().insert(part="snippet,status", body=body, media_body=media)
+    response = None
+    while response is None:
+        _, response = req.next_chunk()
+
+    yt_video_id = response["id"]
+    # Upload custom thumbnail when available
+    if video.thumbnail_storage_key and storage.exists(video.thumbnail_storage_key):
+        try:
+            thumb_path = storage.get_local_path(video.thumbnail_storage_key)
+            yt.thumbnails().set(
+                videoId=yt_video_id,
+                media_body=MediaFileUpload(str(thumb_path), mimetype="image/png"),
+            ).execute()
+        except Exception as exc:
+            logger.warning("YouTube thumbnail upload skipped for %s: %s", yt_video_id, exc)
+
+    return {
+        "external_video_id": yt_video_id,
+        "external_url": f"https://youtube.com/watch?v={yt_video_id}",
+        "raw": response,
+    }
+
+
+def _publish_instagram_real(db: Session, job: PublishingJob, video: Video, acct: PlatformAccount) -> dict:
+    """Publish a Reel via official Instagram Graph API.
+    Requires a publicly reachable HTTPS video URL (e.g. S3 presigned URL or reverse-proxied media endpoint).
+    """
+    token = decrypt_secret(acct.access_token_enc)
+    if not token:
+        raise RuntimeError("Instagram access token missing or corrupted; re-authorize account.")
+    if acct.token_expires_at and acct.token_expires_at <= datetime.now(timezone.utc):
+        acct.status = "expired"
+        db.commit()
+        raise RuntimeError("Instagram access token has expired; administrator must re-authorize.")
+
+    storage = get_storage()
+    video_url = storage.public_url(video.video_storage_key)
+    if video_url.startswith("/"):
+        if settings.API_PUBLIC_URL.startswith("https://"):
+            video_url = f"{settings.API_PUBLIC_URL.rstrip('/')}{video_url}"
+        else:
+            raise RuntimeError(
+                "Instagram Graph API requires a publicly reachable HTTPS video_url. "
+                "Configure S3_BUCKET (with presigned URLs) or an HTTPS API_PUBLIC_URL before publishing Reels."
+            )
+
+    ver = get_credential(db, "INSTAGRAM_GRAPH_VERSION", settings.INSTAGRAM_GRAPH_VERSION)
+    caption = job.description
+    if job.hashtags:
+        caption = f"{caption}\n\n{' '.join(job.hashtags)}"
+
+    with httpx.Client(timeout=30.0) as client:
+        # Step 1: Create Reel container
+        c_resp = client.post(
+            f"https://graph.facebook.com/{ver}/{acct.external_account_id}/media",
+            data={
+                "media_type": "REELS",
+                "video_url": video_url,
+                "caption": caption[:2200],
+                "share_to_feed": "true",
+                "access_token": token,
+            },
+        )
+        c_resp.raise_for_status()
+        container_id = c_resp.json()["id"]
+        job.container_id = container_id
+        db.commit()
+
+        # Step 2: Poll processing status
+        for _ in range(18):
+            st_resp = client.get(
+                f"https://graph.facebook.com/{ver}/{container_id}",
+                params={"fields": "status_code,status", "access_token": token},
+            )
+            st_resp.raise_for_status()
+            sc = st_resp.json().get("status_code")
+            if sc == "FINISHED":
+                break
+            if sc == "ERROR":
+                raise RuntimeError(f"Instagram container processing failed: {st_resp.json()}")
+            time.sleep(5)
+        else:
+            raise RuntimeError("Instagram container processing timed out.")
+
+        # Step 3: Publish Reel
+        p_resp = client.post(
+            f"https://graph.facebook.com/{ver}/{acct.external_account_id}/media_publish",
+            data={"creation_id": container_id, "access_token": token},
+        )
+        p_resp.raise_for_status()
+        media_id = p_resp.json()["id"]
+
+        # Retrieve permalink if available
+        link = ""
+        try:
+            lr = client.get(f"https://graph.facebook.com/{ver}/{media_id}", params={"fields": "permalink", "access_token": token})
+            if lr.status_code == 200:
+                link = lr.json().get("permalink", "")
+        except Exception:
+            pass
+
+    return {"external_video_id": media_id, "external_url": link, "raw": {"container_id": container_id, "media_id": media_id}}
+
+
+def execute_publishing_job(db: Session, job_id: int) -> PublishingJob:
+    """Execute one publishing job safely with distributed lock, idempotency, and bounded retries."""
+    with distributed_lock(f"publish_job:{job_id}", ttl_seconds=600) as locked:
+        job = db.query(PublishingJob).filter(PublishingJob.id == job_id).first()
+        if not job:
+            raise ValueError(f"Publishing job #{job_id} not found")
+        if not locked:
+            return job
+        if job.status in ("Published", "Cancelled") or job.paused:
+            return job
+        if job.attempts >= job.max_attempts:
+            job.status = "Failed"
+            job.last_error = f"Max attempts ({job.max_attempts}) reached."
+            db.commit()
+            return job
+
+        video = db.query(Video).filter(Video.id == job.video_id).first()
+        if not video:
+            job.status = "Failed"
+            job.last_error = "Linked video missing."
+            db.commit()
+            return job
+        try:
+            _assert_video_approved(db, video)
+        except ValueError as exc:
+            job.status = "Awaiting Approval"
+            job.last_error = str(exc)
+            db.commit()
+            return job
+
+        acct = None
+        if job.platform_account_id:
+            acct = db.query(PlatformAccount).filter(PlatformAccount.id == job.platform_account_id).first()
+        if not acct:
+            acct = db.query(PlatformAccount).filter(PlatformAccount.platform == job.platform, PlatformAccount.status == "connected").first()
+        if not acct or acct.status != "connected":
+            job.status = "Awaiting Authorization"
+            job.last_error = (
+                f"No authorized {job.platform.title()} account connected. "
+                f"Configure OAuth credentials and authorize your account in Publishing Studio."
+            )
+            db.commit()
+            return job
+
+        job.platform_account_id = acct.id
+        job.status = "Publishing"
+        job.attempts += 1
+        db.commit()
+
+        try:
+            if job.platform == "youtube":
+                res = _publish_youtube_real(db, job, video, acct)
+            else:
+                res = _publish_instagram_real(db, job, video, acct)
+
+            job.external_video_id = res["external_video_id"]
+            job.external_url = res["external_url"]
+            job.response_meta = res["raw"]
+            job.published_at = datetime.now(timezone.utc)
+            job.status = "Published"
+            job.last_error = ""
+            video.status = "Published"
+            db.commit()
+
+            create_notification(
+                db,
+                f"Published to {job.platform.title()}!",
+                f"'{job.title}' is live ({job.external_url or job.external_video_id}).",
+                level="success",
+                category="publish",
+                meta={"job_id": job.id, "video_id": video.id, "platform": job.platform},
+            )
+        except Exception as exc:
+            err = str(exc)[:500]
+            job.last_error = err
+            job.status = "Failed"
+            db.commit()
+            logger.warning("Publishing job #%s failed (attempt %d/%d): %s", job.id, job.attempts, job.max_attempts, err)
+            create_notification(
+                db,
+                f"{job.platform.title()} Publish Failed (#{job.id})",
+                f"Attempt {job.attempts}/{job.max_attempts}: {err}",
+                level="error",
+                category="publish",
+                meta={"job_id": job.id, "video_id": video.id},
+            )
+        db.refresh(job)
+        return job

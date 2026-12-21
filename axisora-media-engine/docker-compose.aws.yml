@@ -1,0 +1,80 @@
+# Ultra-lean production stack for studio.axisoraforge.in on existing EC2 t3.small (100.61.94.14)
+# Reuses existing lms_postgres (dedicated isolated DB 'axisora_media') & lms_redis (isolated DB /2)
+# to stay well inside 1.9 GB RAM with zero impact on the live LMS site!
+
+services:
+  studio_backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: studio_backend
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      APP_DOMAIN: studio.axisoraforge.in
+      API_PUBLIC_URL: https://studio.axisoraforge.in
+      FRONTEND_PUBLIC_URL: https://studio.axisoraforge.in
+      CORS_ORIGINS: https://studio.axisoraforge.in
+      YOUTUBE_REDIRECT_URI: https://studio.axisoraforge.in/api/publishing/oauth/youtube/callback
+      INSTAGRAM_REDIRECT_URI: https://studio.axisoraforge.in/api/publishing/oauth/instagram/callback
+    volumes:
+      - studio_media:/data/media
+      - studio_tmp:/data/tmp
+    networks:
+      - lms_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+    mem_limit: 512m
+
+  studio_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.render
+    container_name: studio_worker
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      APP_DOMAIN: studio.axisoraforge.in
+      API_PUBLIC_URL: https://studio.axisoraforge.in
+      FRONTEND_PUBLIC_URL: https://studio.axisoraforge.in
+    command: ["rq", "worker", "default", "jobs", "render", "--url", "${REDIS_URL}"]
+    volumes:
+      - studio_media:/data/media
+      - studio_tmp:/data/tmp
+    depends_on:
+      studio_backend:
+        condition: service_healthy
+    networks:
+      - lms_net
+    mem_limit: 512m
+
+  studio_frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: studio_frontend
+    restart: unless-stopped
+    volumes:
+      - ./frontend/nginx.aws.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      studio_backend:
+        condition: service_healthy
+    networks:
+      - lms_net
+    mem_limit: 64m
+
+volumes:
+  studio_media:
+  studio_tmp:
+
+networks:
+  lms_net:
+    external: true
+    name: docker_default

@@ -1,0 +1,52 @@
+{
+  "name": "Axisora Forge - Daily Autonomous Pipeline (08:30 IST)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "30 8 * * *" }] }
+      },
+      "id": "cron-pipeline",
+      "name": "Every Day 08:30 IST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst body = JSON.stringify({ format_preset: 'reels_9x16' });\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(body).digest('hex');\nreturn [{ json: { body, sig } }];"
+      },
+      "id": "sign-payload",
+      "name": "Sign HMAC Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.AXISORA_API_URL || 'http://backend:8000' }}/api/workflows/webhook/daily_pipeline",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-Axisora-Signature", "value": "={{ $json.sig }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.body }}"
+      },
+      "id": "call-backend",
+      "name": "Trigger FastAPI Daily Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    }
+  ],
+  "connections": {
+    "Every Day 08:30 IST": { "main": [[{ "node": "Sign HMAC Payload", "type": "main", "index": 0 }]] },
+    "Sign HMAC Payload": { "main": [[{ "node": "Trigger FastAPI Daily Pipeline", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "timezone": "Asia/Kolkata" }
+}
