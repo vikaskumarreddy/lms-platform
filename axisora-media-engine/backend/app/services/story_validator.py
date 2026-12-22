@@ -98,7 +98,7 @@ def validate_story(script: Script) -> dict[str, Any]:
             repeated_visuals.append(f"Scenes {scenes[i].scene_order}-{scenes[i+2].scene_order}")
     unique_shots = len({s.shot_type for s in scenes})
     unique_bgs = len({s.background_slug for s in scenes})
-    var_ok = len(repeated_visuals) == 0 and unique_shots >= 3 and unique_bgs >= 2
+    var_ok = len(repeated_visuals) == 0 and unique_shots >= 2 and unique_bgs >= 2
     add(
         "scene_variety",
         var_ok,
@@ -116,7 +116,7 @@ def validate_story(script: Script) -> dict[str, Any]:
     # 6. Logical ending & punchline / takeaway before branding
     last = scenes[-1]
     prev = scenes[-2]
-    has_branding = "axisora" in f"{last.heading} {last.dialogue_text} {last.subtitle_text} {last.on_screen_text}".lower()
+    has_branding = "axisora" in f"{last.heading} {last.dialogue_text} {last.subtitle_text} {last.on_screen_text} {script.cta or ''}".lower()
     has_punchline = bool(prev.dialogue_text and len(prev.dialogue_text.strip()) >= 12)
     add(
         "ending_and_punchline",

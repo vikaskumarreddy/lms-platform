@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.models.content import Script
 from app.models.media import QualityReport, Video, VideoCover
+from app.services.content_engine import resolve_visual_mode
 from app.services.storage import get_storage
 from app.services.story_validator import validate_story
 from app.services.visual_engine import has_3d_cast_asset
@@ -121,27 +122,39 @@ def run_quality_checks(db: Session, video: Video, script: Optional[Script] = Non
         black_ratio = _detect_black_frames(str(local_mp4), actual_dur)
         add("no_black_frames", "technical", black_ratio < 0.08, 0, f"Black frames: {black_ratio * 100:.1f}%", critical=(black_ratio >= 0.25))
 
+    visual_mode = resolve_visual_mode(script.series, script.category) if script else "sitcom_cast"
+    is_visual_only = visual_mode in ("diagram_only", "code_focus")
+
     # 1. HOOK & OPENING (20 pts)
     if script and script.scenes:
         first = sorted(script.scenes, key=lambda x: x.scene_order)[0]
         hook_dur = float(first.actual_audio_sec or first.duration_sec or 0.0)
-        crisis_words = ("ayyo", "down", "alert", "crash", "error", "who", "evaru", "stop", "fail", "destroy", "panic", "deploy")
+        crisis_words = (
+            "ayyo", "down", "alert", "crash", "error", "who", "evaru", "stop", "fail", "destroy", "panic", "deploy",
+            "why", "how", "what", "vs", "never", "secret", "mistake", "trap", "slow", "vanish", "enduku", "ela",
+        )
         hook_text = f"{first.heading} {first.dialogue_text} {first.on_screen_text}".lower()
         is_crisis_first = any(k in hook_text for k in crisis_words)
         has_candidates = len(script.hook_candidates or []) >= 3
-        hook_pts = (10 if is_crisis_first else 5) + (5 if hook_dur <= 9.5 else 3) + (5 if has_candidates else 3)
-        add("hook_and_opening", "hook", hook_pts >= 15, 20, f"Crisis-first={is_crisis_first}, dur={hook_dur:.1f}s, {len(script.hook_candidates or [])} hook options", earned=hook_pts)
+        hook_pts = (10 if is_crisis_first else 5) + (5 if hook_dur <= 11.0 else 3) + (5 if has_candidates else 3)
+        add("hook_and_opening", "hook", hook_pts >= 15, 20, f"Hook-first={is_crisis_first}, dur={hook_dur:.1f}s, {len(script.hook_candidates or [])} hook options", earned=hook_pts)
     else:
         add("hook_and_opening", "hook", False, 20, "Missing opening scene metadata")
 
-    # 2. CHARACTER REALISM & ANIMATION (20 pts)
+    # 2. CHARACTER REALISM & ANIMATION (20 pts) — or VISUAL DIAGRAM/CODE QUALITY for no-person tracks!
     if script and script.scenes:
         scenes = script.scenes
-        lip_scenes = sum(1 for s in scenes if s.lip_sync_data and len(s.lip_sync_data) > 0)
-        action_scenes = sum(1 for s in scenes if s.character_action and s.character_action != "static")
-        cast_3d = sum(1 for s in scenes if has_3d_cast_asset(s.character_slug))
-        realism_pts = (8 if cast_3d >= max(1, len(scenes) // 2) else 5) + (6 if lip_scenes >= len(scenes) - 1 else 3) + (6 if action_scenes == len(scenes) else 3)
-        add("character_realism_and_animation", "animation", realism_pts >= 15, 20, f"3D CGI cast scenes={cast_3d}/{len(scenes)}, lip-sync={lip_scenes}/{len(scenes)}, animated actions={action_scenes}/{len(scenes)}", earned=realism_pts)
+        if is_visual_only:
+            viz_scenes = sum(1 for s in scenes if s.visual_type in ("diagram", "code", "terminal"))
+            rich_code = sum(1 for s in scenes if s.code_snippet and len(s.code_snippet.strip()) >= 12)
+            viz_pts = (10 if viz_scenes >= max(1, len(scenes) - 1) else 6) + (10 if rich_code >= max(1, len(scenes) - 2) else 5)
+            add("character_realism_and_animation", "animation", viz_pts >= 15, 20, f"Visual-only mode ({visual_mode}): {viz_scenes}/{len(scenes)} diagram/code scenes, {rich_code}/{len(scenes)} rich cards", earned=viz_pts)
+        else:
+            lip_scenes = sum(1 for s in scenes if s.lip_sync_data and len(s.lip_sync_data) > 0)
+            action_scenes = sum(1 for s in scenes if s.character_action and s.character_action != "static")
+            cast_3d = sum(1 for s in scenes if has_3d_cast_asset(s.character_slug))
+            realism_pts = (8 if cast_3d >= max(1, len(scenes) // 2) else 5) + (6 if lip_scenes >= len(scenes) - 1 else 3) + (6 if action_scenes == len(scenes) else 3)
+            add("character_realism_and_animation", "animation", realism_pts >= 15, 20, f"3D CGI cast scenes={cast_3d}/{len(scenes)}, lip-sync={lip_scenes}/{len(scenes)}, animated actions={action_scenes}/{len(scenes)}", earned=realism_pts)
     else:
         add("character_realism_and_animation", "animation", False, 20, "Missing animation data")
 

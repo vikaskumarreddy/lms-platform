@@ -43,9 +43,115 @@ CORE STORYTELLING & COMEDY QUALITY BAR (WRITE LIKE A HIT SHORT FILM, NOT A SLIDE
    - **NEVER** include third-party URLs, website names, blog links, or copyrighted memes in prompts, `visual_instructions`, or dialogue.
    - **NEVER** use `<` or `>` characters in `metadata_pack.youtube_title` or `metadata_pack.description` (YouTube Data API rejects them with `invalidDescription`; use `[filename]` or `my-branch` instead!).
    - **NEVER** splice unrelated RSS headlines into a comedy plot.
+   - **ONE concept per episode — NEVER** mix unrelated technologies (e.g. Docker + Spring Boot, MySQL + Git) into the same script.
    - `code_snippet`: 4–6 SHORT, complete, untruncated lines (keep every line ≤ 38 chars so it NEVER wraps mid-flag on a mobile screen!).
    - Return strictly valid JSON matching the exact schema requested.
 """
+
+
+DIAGRAM_CODE_SYSTEM_PROMPT = """You are a world-class visual software engineering educator for **Axisora Forge** ("Learn. Build. Laugh. Grow."), crafting ultra-clear, zero-fluff animated explainer shorts (inspired by ByteByteGo & Fireship style).
+Target audience: Indian engineering students, freshers, and backend developers watching YouTube Shorts & Instagram Reels.
+
+CRITICAL FORMAT RULES (NO PERSONS ON SCREEN!):
+1. **SINGLE CALM NARRATOR (`senior-dev`).** NO cartoon characters, NO office banter, NO multi-character skits, NO jokes distracting from the concept!
+2. **ONE SINGLE CONCEPT PER EPISODE (STRICT!):**
+   - **NEVER** mix unrelated technologies (e.g., NEVER mix Docker with Spring Boot, MySQL with Git, or Java basics with unrelated news headlines).
+   - Every single scene MUST build directly on the exact topic title from start to finish.
+3. **VISUAL-FIRST EXPLANATION:**
+   - Every content scene (Scenes 1–5) MUST include a crisp, accurate, mobile-readable `code_snippet` or structured flow diagram!
+   - For `diagram_only` tracks (Docker, MySQL/DB): use arrow flow lines (`A -> B -> C`), layer stacks, or `- bad` / `+ good` comparisons so our renderer draws animated step-by-step boxes & arrows!
+   - For `code_focus` tracks (Java, Spring Boot): use clean, real, compilable, minimal code lines + expected output (`// Output: ...` or `- wrong` / `+ right`).
+   - Keep EVERY `code_snippet` line **<= 34 characters** (4–7 lines per card) so it looks huge and crisp on a mobile screen!
+4. **LANGUAGE RULE (CRITICAL FOR NATURAL VOICE):**
+   - For `"telugu-english"` or `"telugu"`: write ALL Telugu words in **REAL NATIVE TELUGU UNICODE (తెలుగు లిపి)** using clear, calm mentor phrasing (`"సింపుల్ గా అర్థం చేసుకుందాం"`, `"ఇక్కడ అసలు magic జరుగుతుంది"`, `"ఇది never మర్చిపోకండి"`), while keeping ALL technical terms, keywords, commands, and annotations in English (`Docker`, `Container`, `JVM`, `SELECT`, `@RestController`, `Index`).
+   - **NEVER** use Romanized Teluglish (`"ga"`, `"ra"`, `"lo"`, `"cheste"`).
+   - For `"english"`: clear, crisp, natural Indian English teaching tone.
+5. **COMPLETE END-TO-END 6-SCENE STRUCTURE (45–60s):**
+   - Scene 1: Problem / Curiosity Hook (real bug or confusion + bold `on_screen_text`)
+   - Scene 2: Big-Picture Mental Model / Visual Analogy (`visual_type: "diagram"`)
+   - Scene 3: Step 1 — Core Concept / Syntax (`visual_type: "diagram"` or `"code"`)
+   - Scene 4: Step 2 — Internal Execution / How It Works (`visual_type: "diagram"` or `"code"`)
+   - Scene 5: Common Mistake vs Best Practice (`- wrong` / `+ right` comparison)
+   - Scene 6: Crisp 1-line Key Takeaway & Axisora Forge CTA
+6. **STRICT CLEANLINESS:**
+   - **NEVER** put raw Markdown backticks (`` ` ``), `**`, or `__` in `dialogue_lines`, `dialogue_text`, or `subtitle_text`!
+   - **NEVER** use `<` or `>` characters inside `metadata_pack.youtube_title` or `metadata_pack.description` (use `[name]` or `→` instead).
+   - Return strictly valid JSON matching the requested schema.
+"""
+
+SPEAKER_ALIASES: dict[str, str] = {
+    "junior": "junior-java-dev",
+    "jr": "junior-java-dev",
+    "junior-dev": "junior-java-dev",
+    "junior_dev": "junior-java-dev",
+    "junior-java-dev": "junior-java-dev",
+    "senior": "senior-dev",
+    "sr": "senior-dev",
+    "lead": "senior-dev",
+    "tech-lead": "senior-dev",
+    "narrator": "senior-dev",
+    "mentor": "senior-dev",
+    "senior-dev": "senior-dev",
+    "compiler": "angry-compiler",
+    "angry-compiler": "angry-compiler",
+    "javac": "angry-compiler",
+    "dba": "dba-hero",
+    "dba-hero": "dba-hero",
+    "git": "git-conflict",
+    "git-conflict": "git-conflict",
+    "spring": "spring-boot-app",
+    "spring-boot": "spring-boot-app",
+    "spring-boot-app": "spring-boot-app",
+    "server": "production-server",
+    "prod": "production-server",
+    "production-server": "production-server",
+    "student": "eng-student",
+    "eng-student": "eng-student",
+    "interviewer": "interviewer",
+    "hr": "interviewer",
+    "cloud": "cloud-engineer",
+    "cloud-engineer": "cloud-engineer",
+}
+
+DIAGRAM_ONLY_SLUGS = {"docker-visual", "mysql-basics"}
+CODE_FOCUS_SLUGS = {"java-basics", "spring-boot-basics"}
+
+
+def resolve_visual_mode(series: Optional[Series], category: Optional[ContentCategory] = None) -> str:
+    """Determine rendering mode for a series/category:
+    - 'diagram_only': zero persons on screen; full-center animated flow/table/layer diagrams
+    - 'code_focus':   zero persons on screen; full-center large syntax-highlighted code editor
+    - 'sitcom_cast':  multi-character animated cast (default for comedy & office memes)
+    """
+    if series:
+        tpl = (series.prompt_template or "").lower()
+        slug = (series.slug or "").lower()
+        if "[visual_mode:diagram_only]" in tpl or slug in DIAGRAM_ONLY_SLUGS:
+            return "diagram_only"
+        if "[visual_mode:code_focus]" in tpl or slug in CODE_FOCUS_SLUGS:
+            return "code_focus"
+        if "[visual_mode:sitcom_cast]" in tpl or slug == "office-memes":
+            return "sitcom_cast"
+    if category and (category.slug or "").lower() == "developer-comedy":
+        return "sitcom_cast"
+    return "sitcom_cast"
+
+
+def _normalize_speaker_slug(raw: str, valid_slugs: set[str], fallback: str = "senior-dev") -> str:
+    key = (raw or "").strip().lower().replace("_", "-").replace(" ", "-")
+    if key in valid_slugs:
+        return key
+    mapped = SPEAKER_ALIASES.get(key)
+    if mapped and mapped in valid_slugs:
+        return mapped
+    for alias, target in SPEAKER_ALIASES.items():
+        if alias in key and target in valid_slugs:
+            return target
+    return fallback if fallback in valid_slugs else (next(iter(valid_slugs), "senior-dev"))
+
+
+def _clean_spoken_text(text: str) -> str:
+    return (text or "").replace("`", "").replace("**", "").replace("__", "").strip()
 
 
 def _build_prompt(
@@ -55,16 +161,93 @@ def _build_prompt(
     language: str,
     target_duration_sec: int,
     characters: list[Character],
+    visual_mode: str = "sitcom_cast",
 ) -> str:
     char_list = ", ".join([f"{c.slug} ({c.name}: {c.personality})" for c in characters])
     series_instr = series.prompt_template if series else "Create an original, hilarious, technically accurate Axisora Forge episode."
     facts_text = "\n".join(f"- {f}" for f in (topic.key_facts or [])) or f"- {topic.summary}"
-    scene_count = 6
+    if visual_mode in ("diagram_only", "code_focus"):
+        default_bg = series.default_background_slug if series else ("database-world" if "mysql" in (topic.title or "").lower() else "digital-tech")
+        mode_label = "DIAGRAM-ONLY VISUAL EXPLAINER (NO PERSONS)" if visual_mode == "diagram_only" else "CODE-FOCUS VISUAL TUTORIAL (NO PERSONS)"
+        return f"""Mode: {mode_label}
+Series: {series.name if series else 'Axisora Forge Visual Track'}
+Category: {category.name if category else 'Technology'}
+Series instructions: {series_instr}
+Topic title (STAY 100% ON THIS ONE CONCEPT!): {topic.title}
+Topic summary: {topic.summary}
+Verified key facts:
+{facts_text}
+Language: {language}
+Target duration: {target_duration_sec} seconds (MANDATORY: EXACTLY 6 PROGRESSIVE SCENES!):
+  Scene 1: Problem / Curiosity Hook (visual comparison or bug in `code_snippet`, bold `on_screen_text`)
+  Scene 2: Big-Picture Mental Model (`visual_type: "diagram"`, arrow flow `A -> B -> C` in `code_snippet`)
+  Scene 3: Step 1 — Core Concept or Syntax (`visual_type: "{'diagram' if visual_mode == 'diagram_only' else 'code'}"`, non-empty `code_snippet`)
+  Scene 4: Step 2 — Internal Execution / How It Works (`visual_type: "{'diagram' if visual_mode == 'diagram_only' else 'code'}"`, non-empty `code_snippet`)
+  Scene 5: Mistake vs Best Practice (`- bad` / `+ good` lines in `code_snippet`)
+  Scene 6: Crisp Takeaway + Axisora Forge CTA
+Use ONLY `character_slug: "senior-dev"` and `secondary_character_slug: ""` (voice narrator only — NO persons appear on screen!).
+Use `background_slug` from: {default_bg}, digital-tech, developer-workstation, database-world, cloud-env.
+Use AT LEAST 3 DIFFERENT `shot_type` / `camera_direction` values and 2 DIFFERENT `background_slug` values!
+Keep EVERY line of `code_snippet` <= 34 characters (4–7 lines per card).
+Include `"hook_candidates"` with 3 alternative opening hooks!
+Available sound_effect: notification_alert, whoosh, pop, typing, ding, celebration, error_buzz, none
+
+Return strictly valid JSON:
+{{
+  "title": "{topic.title[:90]}",
+  "target_audience": "Indian engineering students, freshers & software developers",
+  "content_objective": "Teach ONE concept visually and completely from zero to clarity",
+  "hook": "Opening problem/curiosity line",
+  "hook_candidates": [
+    {{"style": "problem_first", "hook_line": "Alternative hook 1", "score": 92}},
+    {{"style": "curiosity", "hook_line": "Alternative hook 2", "score": 89}},
+    {{"style": "mistake", "hook_line": "Alternative hook 3", "score": 86}}
+  ],
+  "closing_statement": "One crisp memorable takeaway line",
+  "cta": "Follow Axisora Forge for daily tech mastery!",
+  "metadata_pack": {{
+    "youtube_title": "SEO title under 90 chars (no < or >)",
+    "instagram_caption": "Clean IG caption with line breaks and takeaway",
+    "description": "YouTube description with exact steps/commands (no < or >)",
+    "hashtags": ["#AxisoraForge", "#TeluguTech", "#CodingIndia"],
+    "tags": ["keyword1", "keyword2"]
+  }},
+  "scenes": [
+    {{
+      "scene_order": 1,
+      "heading": "Why This Matters",
+      "on_screen_text": "SHORT BOLD HOOK",
+      "description": "Visual description of diagram or code card",
+      "visual_instructions": "Animated step-by-step boxes / code highlight",
+      "background_slug": "{default_bg}",
+      "character_slug": "senior-dev",
+      "secondary_character_slug": "",
+      "expression": "explaining",
+      "emotion": "calm",
+      "character_action": "explain",
+      "shot_type": "code_closeup",
+      "camera_direction": "zoom_in",
+      "animation_preset": "zoom_in",
+      "visual_type": "{'diagram' if visual_mode == 'diagram_only' else 'code'}",
+      "code_snippet": "Client -> App -> DB\\n- Slow without fix\\n+ Fast with pattern",
+      "dialogue_lines": [
+        {{"speaker_id": "senior-dev", "text": "Clear spoken explanation in requested language", "emotion": "explaining", "pause_after_ms": 180}}
+      ],
+      "dialogue_text": "Same spoken explanation",
+      "voice_instructions": "Clear calm confident mentor narrator",
+      "sound_effect": "whoosh",
+      "music_cue": "clean_tech_ambient",
+      "subtitle_text": "Short punchy subtitle",
+      "pause_after_ms": 180,
+      "duration_sec": 8.0
+    }}
+  ]
+}}"""
 
     return f"""Series: {series.name if series else 'Axisora Forge Original'}
 Category: {category.name if category else 'Technology'}
 Series instructions: {series_instr}
-Topic title: {topic.title}
+Topic title (STAY 100% ON THIS ONE CONCEPT — NEVER MIX UNRELATED TOPICS!): {topic.title}
 Topic summary: {topic.summary}
 Verified key facts:
 {facts_text}
@@ -145,6 +328,7 @@ def _offline_compose_script(
     series: Optional[Series],
     language: str,
     target_duration_sec: int,
+    visual_mode: str = "sitcom_cast",
 ) -> dict[str, Any]:
     """Deterministic, high-quality, original Axisora Forge structured script composer
     used when no external LLM API key is configured. Clearly recorded as 'template'.
@@ -153,10 +337,58 @@ def _offline_compose_script(
     series_name = series.name if series else "Axisora Forge"
     short_title = topic.title[:70].strip()
     fact_line = (topic.key_facts[0] if topic.key_facts else topic.summary or short_title)[:180]
-    fact_line_2 = (topic.key_facts[1] if len(topic.key_facts) > 1 else f"Simple ga cheppalante, real-world engineering teams ee problem ni structured ga solve chestaru.")[:180]
+    fact_line_2 = (topic.key_facts[1] if len(topic.key_facts) > 1 else "Step by step clarity makes real-world engineering simple and reliable.")[:180]
 
     is_te_mode = language in ("telugu-english", "telugu")
     per_scene = max(4.0, round(target_duration_sec / 6.5, 1))
+
+    if visual_mode in ("diagram_only", "code_focus"):
+        bg_main = (series.default_background_slug if series else None) or ("database-world" if "mysql" in short_title.lower() else "digital-tech")
+        vt = "diagram" if visual_mode == "diagram_only" else "code"
+        if is_te_mode:
+            d_lines = [
+                ("ప్రధాన సమస్య", f"ఈరోజు concept: {short_title}. ఇది ఎందుకు ముఖ్యమో step-by-step visual గా చూద్దాం!"),
+                ("Big Picture", f"{fact_line}"),
+                ("Core Step 1", f"ముందు ఈ main flow ని గుర్తు పెట్టుకోండి: {short_title} ఎలా connect అవుతుందో చూడండి."),
+                ("Core Step 2", f"{fact_line_2}"),
+                ("Mistake vs Fix", "చాలా మంది చేసే common mistake ని avoid చేసి clean best practice follow అవ్వండి."),
+                ("Key Takeaway", "మరిన్ని visual tech shorts కోసం Axisora Forge ను ఫాలో అవ్వండి!"),
+            ]
+        else:
+            d_lines = [
+                ("Why It Matters", f"Today's concept: {short_title}. Let's understand it visually step by step!"),
+                ("Big Picture", fact_line),
+                ("Core Step 1", f"First, trace how {short_title} works under the hood from input to output."),
+                ("Core Step 2", fact_line_2),
+                ("Mistake vs Fix", "Avoid the common beginner trap and always follow the clean production pattern."),
+                ("Key Takeaway", "Learn. Build. Laugh. Grow. Follow Axisora Forge for daily tech mastery!"),
+            ]
+        scenes = [
+            {"scene_order": 1, "heading": d_lines[0][0], "on_screen_text": short_title[:30].upper(), "description": "Visual problem hook card", "visual_instructions": "Bold diagram hook", "background_slug": bg_main, "character_slug": "senior-dev", "secondary_character_slug": "", "expression": "explaining", "shot_type": "code_closeup", "camera_direction": "zoom_in", "animation_preset": "zoom_in", "visual_type": vt, "code_snippet": f"- Problem: Confusing setup\n+ Solution: {short_title[:24]}", "dialogue_text": d_lines[0][1], "voice_instructions": "calm clear hook", "sound_effect": "whoosh", "subtitle_text": d_lines[0][1], "pause_after_ms": 180, "duration_sec": per_scene},
+            {"scene_order": 2, "heading": d_lines[1][0], "on_screen_text": "BIG PICTURE FLOW", "description": "Architecture flow diagram", "visual_instructions": "Stacked animated nodes", "background_slug": "digital-tech", "character_slug": "senior-dev", "secondary_character_slug": "", "expression": "explaining", "shot_type": "medium", "camera_direction": "pan_up", "animation_preset": "slide_up", "visual_type": "diagram", "code_snippet": f"Input -> Core Engine -> Output\n{fact_line[:32]}", "dialogue_text": d_lines[1][1], "voice_instructions": "clear calm narrator", "sound_effect": "pop", "subtitle_text": d_lines[1][1], "pause_after_ms": 180, "duration_sec": per_scene},
+            {"scene_order": 3, "heading": d_lines[2][0], "on_screen_text": "STEP 1 — CORE CONCEPT", "description": "Step 1 visual breakdown", "visual_instructions": "Focused visual card", "background_slug": bg_main, "character_slug": "senior-dev", "secondary_character_slug": "", "expression": "explaining", "shot_type": "code_closeup", "camera_direction": "zoom_in", "animation_preset": "slide_left", "visual_type": vt, "code_snippet": f"// {series_name}\nStep 1 -> Define clearly\nStep 2 -> Execute safely\nStep 3 -> Verify output", "dialogue_text": d_lines[2][1], "voice_instructions": "clear mentor pace", "sound_effect": "typing", "subtitle_text": d_lines[2][1], "pause_after_ms": 180, "duration_sec": per_scene},
+            {"scene_order": 4, "heading": d_lines[3][0], "on_screen_text": "HOW IT WORKS", "description": "Internal execution visual", "visual_instructions": "Highlighted execution flow", "background_slug": "developer-workstation", "character_slug": "senior-dev", "secondary_character_slug": "", "expression": "explaining", "shot_type": "dramatic_zoom", "camera_direction": "zoom_out", "animation_preset": "bounce_in", "visual_type": "diagram", "code_snippet": f"Request -> Validate -> Process\nResult -> Reliable Response\n{fact_line_2[:32]}", "dialogue_text": d_lines[3][1], "voice_instructions": "clear authoritative pace", "sound_effect": "ding", "subtitle_text": d_lines[3][1], "pause_after_ms": 180, "duration_sec": per_scene},
+            {"scene_order": 5, "heading": d_lines[4][0], "on_screen_text": "MISTAKE VS BEST PRACTICE", "description": "Before vs after comparison", "visual_instructions": "Red vs green comparison", "background_slug": bg_main, "character_slug": "senior-dev", "secondary_character_slug": "", "expression": "explaining", "shot_type": "medium", "camera_direction": "zoom_in", "animation_preset": "slide_up", "visual_type": vt, "code_snippet": "- Wrong: Skip core checks\n- Result: Hard-to-debug bugs\n+ Right: Clean visual design\n+ Result: Fast & safe systems", "dialogue_text": d_lines[4][1], "voice_instructions": "clear encouraging tone", "sound_effect": "celebration", "subtitle_text": d_lines[4][1], "pause_after_ms": 180, "duration_sec": per_scene},
+            {"scene_order": 6, "heading": d_lines[5][0], "on_screen_text": "REMEMBER THIS", "description": "Summary takeaway card", "visual_instructions": "Clean summary", "background_slug": "digital-tech", "character_slug": "senior-dev", "secondary_character_slug": "", "expression": "happy", "shot_type": "medium", "camera_direction": "fade_in", "animation_preset": "fade_in", "visual_type": "diagram", "code_snippet": f"Concept -> {short_title[:24]}\n+ Practice daily with Axisora", "dialogue_text": d_lines[5][1], "voice_instructions": "upbeat closing", "sound_effect": "pop", "subtitle_text": d_lines[5][1], "pause_after_ms": 160, "duration_sec": 3.5},
+        ]
+        full_dialogue = "\n".join(f"[senior-dev] {s['dialogue_text']}" for s in scenes)
+        return {
+            "title": f"{short_title} | {series_name}",
+            "target_audience": category.target_audience if category else "Indian engineering students & developers",
+            "content_objective": f"Explain '{short_title}' visually from zero to clarity.",
+            "hook": scenes[0]["dialogue_text"],
+            "full_dialogue": full_dialogue,
+            "closing_statement": scenes[-2]["dialogue_text"],
+            "cta": scenes[-1]["dialogue_text"],
+            "metadata_pack": {
+                "youtube_title": f"{short_title[:70]} | Axisora Forge #Shorts",
+                "instagram_caption": f"{scenes[0]['dialogue_text']}\n\n{fact_line}\n\nFollow @axisoraforge — Learn. Build. Laugh. Grow.",
+                "description": f"{topic.summary}\n\nKey takeaway: {fact_line_2}\n\nAxisora Forge — Learn. Build. Laugh. Grow.",
+                "hashtags": ["#AxisoraForge", "#TeluguTech", "#CodingIndia", "#LearnBuildLaughGrow"],
+                "tags": ["axisora forge", "telugu tech", series_name.lower()],
+            },
+            "scenes": scenes,
+        }
 
     if cat_slug == "developer-comedy":
         # NEVER splice unrelated RSS news headlines into a Friday deploy comedy story!
@@ -516,15 +748,18 @@ def generate_script_from_topic(
 
     lang = language or (series.default_language if series else (category.default_language if category else "telugu-english"))
     dur = target_duration_sec or (series.default_duration_sec if series else 55)
+    visual_mode = resolve_visual_mode(series, category)
     characters = db.query(Character).filter(Character.is_active.is_(True)).all()
     char_voice_map = {c.slug: c.voice_profile_id for c in characters}
+    valid_slugs = set(char_voice_map.keys())
     default_voice = db.query(VoiceProfile).filter(VoiceProfile.is_active.is_(True)).first()
 
-    prompt = _build_prompt(topic, category, series, lang, dur, characters)
+    active_sys_prompt = DIAGRAM_CODE_SYSTEM_PROMPT if visual_mode in ("diagram_only", "code_focus") else SYSTEM_PROMPT
+    prompt = _build_prompt(topic, category, series, lang, dur, characters, visual_mode=visual_mode)
     parsed, ai_res = generate_structured_json(
         db=db,
         prompt=prompt,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=active_sys_prompt,
         preferred_provider=preferred_provider,
         operation="script_generation",
     )
@@ -536,13 +771,13 @@ def generate_script_from_topic(
             prompt
             + f"\n\nIMPORTANT RETRY: Your previous answer only had {len(parsed.get('scenes') or [])} scenes. "
             "That is TOO SHORT and skips the step-by-step explanation! "
-            "You MUST return ALL 6 distinct scenes (Scene 1..6), with complete step-by-step commands/verification in Scenes 3, 4, and 5, "
-            "and at least 3 different background_slug values!"
+            "You MUST return ALL 6 distinct scenes (Scene 1..6), with complete step-by-step diagrams/code/verification in Scenes 3, 4, and 5, "
+            "and at least 2 different background_slug values!"
         )
         parsed2, ai_res2 = generate_structured_json(
             db=db,
             prompt=retry_prompt,
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=active_sys_prompt,
             preferred_provider=preferred_provider,
             operation="script_generation_retry",
         )
@@ -550,7 +785,7 @@ def generate_script_from_topic(
             parsed, ai_res = parsed2, ai_res2
 
     if not parsed or not parsed.get("scenes"):
-        payload = _offline_compose_script(topic, category, series, lang, dur)
+        payload = _offline_compose_script(topic, category, series, lang, dur, visual_mode=visual_mode)
         provider_label = "template_offline"
         logger.warning("Content Engine fell back to template_offline for topic #%s: %s", topic.id, getattr(ai_res, "error", ""))
     else:
@@ -609,35 +844,51 @@ def generate_script_from_topic(
     db.flush()
 
     for idx, sdata in enumerate(scenes_data, start=1):
-        cslug = str(sdata.get("character_slug") or "senior-dev")
-        vpid = char_voice_map.get(cslug) or (default_voice.id if default_voice else None)
+        raw_cslug = str(sdata.get("character_slug") or "senior-dev")
+        cslug = "senior-dev" if visual_mode in ("diagram_only", "code_focus") else _normalize_speaker_slug(raw_cslug, valid_slugs, fallback="senior-dev")
         raw_dlines = sdata.get("dialogue_lines") if isinstance(sdata.get("dialogue_lines"), list) else []
         dlines = []
         for item in raw_dlines:
             if not isinstance(item, dict):
                 continue
-            tx = str(item.get("text") or item.get("line") or "").replace("`", "").replace("**", "").strip()
+            tx = _clean_spoken_text(str(item.get("text") or item.get("line") or ""))
             if not tx:
                 continue
-            sp = str(item.get("speaker_id") or item.get("character") or cslug).strip()
+            raw_sp = str(item.get("speaker_id") or item.get("character") or cslug).strip()
+            sp = "senior-dev" if visual_mode in ("diagram_only", "code_focus") else _normalize_speaker_slug(raw_sp, valid_slugs, fallback=cslug)
             dlines.append({
                 "speaker_id": sp,
                 "text": tx,
                 "emotion": str(item.get("emotion") or sdata.get("emotion") or "neutral"),
                 "pause_after_ms": int(item.get("pause_after_ms") or 180),
             })
+
+        if visual_mode == "sitcom_cast" and dlines:
+            cslug = dlines[0]["speaker_id"]
+
+        vpid = char_voice_map.get(cslug) or (default_voice.id if default_voice else None)
         joined_text = " ".join(x["text"] for x in dlines) if dlines else ""
-        # Always prefer actual spoken dialogue lines over visual action summaries!
-        scene_dialogue = (joined_text or str(sdata.get("dialogue_text") or "")).replace("`", "").replace("**", "").strip()
-        # Ensure secondary_character_slug is populated whenever 2 speakers share a scene!
-        sec_slug = str(sdata.get("secondary_character_slug") or "").strip()
-        if not sec_slug and dlines:
-            other_speakers = [x["speaker_id"] for x in dlines if x["speaker_id"] != cslug and x["speaker_id"] in char_voice_map]
-            if other_speakers:
-                sec_slug = other_speakers[0]
+        scene_dialogue = _clean_spoken_text(joined_text or str(sdata.get("dialogue_text") or ""))
+
+        if visual_mode in ("diagram_only", "code_focus"):
+            sec_slug = ""
+            vtype = str(sdata.get("visual_type") or ("diagram" if visual_mode == "diagram_only" else "code"))
+            if vtype not in ("diagram", "code", "terminal"):
+                vtype = "diagram" if visual_mode == "diagram_only" else "code"
+        else:
+            raw_sec = str(sdata.get("secondary_character_slug") or "").strip()
+            sec_slug = _normalize_speaker_slug(raw_sec, valid_slugs, fallback="") if raw_sec else ""
+            if sec_slug == cslug:
+                sec_slug = ""
+            if not sec_slug and dlines:
+                other_speakers = [x["speaker_id"] for x in dlines if x["speaker_id"] != cslug and x["speaker_id"] in valid_slugs]
+                if other_speakers:
+                    sec_slug = other_speakers[0]
+            vtype = str(sdata.get("visual_type") or "character")
+
         scene = Scene(
             script_id=script.id,
-            scene_order=int(sdata.get("scene_order") or idx),
+            scene_order=idx,
             heading=str(sdata.get("heading") or f"Scene {idx}")[:180],
             description=str(sdata.get("description") or ""),
             visual_instructions=str(sdata.get("visual_instructions") or ""),
@@ -646,11 +897,11 @@ def generate_script_from_topic(
             secondary_character_slug=sec_slug,
             expression=str(sdata.get("expression") or "neutral"),
             emotion=str(sdata.get("emotion") or "neutral"),
-            character_action=str(sdata.get("character_action") or "talk"),
-            shot_type=str(sdata.get("shot_type") or "medium"),
+            character_action=str(sdata.get("character_action") or ("explain" if visual_mode != "sitcom_cast" else "talk")),
+            shot_type=str(sdata.get("shot_type") or ("code_closeup" if visual_mode != "sitcom_cast" else "medium")),
             camera_direction=str(sdata.get("camera_direction") or sdata.get("animation_preset") or "zoom_in"),
             animation_preset=str(sdata.get("animation_preset") or "slide_up"),
-            visual_type=str(sdata.get("visual_type") or "character"),
+            visual_type=vtype,
             code_snippet=str(sdata.get("code_snippet") or ""),
             on_screen_text=str(sdata.get("on_screen_text") or "")[:140],
             dialogue_lines=dlines,
@@ -659,7 +910,7 @@ def generate_script_from_topic(
             voice_profile_id=vpid,
             sound_effect=str(sdata.get("sound_effect") or "pop"),
             music_cue=str(sdata.get("music_cue") or ""),
-            subtitle_text=str(sdata.get("subtitle_text") or scene_dialogue or ""),
+            subtitle_text=_clean_spoken_text(str(sdata.get("subtitle_text") or scene_dialogue or "")),
             pause_after_ms=int(sdata.get("pause_after_ms") or 180),
             duration_sec=float(sdata.get("duration_sec") or 7.0),
         )

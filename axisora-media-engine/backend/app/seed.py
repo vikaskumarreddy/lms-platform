@@ -73,7 +73,7 @@ def seed_database(db: Session) -> None:
 
     # 4. Reusable Characters (consistent identity across episodes)
     chars_data = [
-        ("junior-java-dev", "Junior Java Dev", "Optimistic fresher who believes 'It works on my machine!' is a deployment strategy.", "eager, funny, slightly panicked", {"theme": "teal", "prop": "coffee"}, "in-en-neerja"),
+        ("junior-java-dev", "Junior Java Dev", "Optimistic fresher who believes 'It works on my machine!' is a deployment strategy.", "eager, funny, slightly panicked", {"theme": "teal", "prop": "coffee"}, "in-en-prabhat"),
         ("senior-dev", "Senior Developer", "Battle-hardened architect armed with logs, unit tests, and strong filter coffee.", "calm, witty, mentor", {"theme": "navy", "prop": "laptop"}, "in-en-prabhat"),
         ("angry-compiler", "Angry Compiler", "Personified red terminal monster who spots every missing semicolon and NullPointerException.", "dramatic, blunt, comedic anger", {"theme": "red", "label": "javac!"}, "in-en-compiler"),
         ("dba-hero", "DBA Guardian", "Protects production tables from duplicate rows, missing WHERE clauses, and midnight restores.", "protective, sarcastic, sharp", {"theme": "purple", "prop": "db"}, "in-en-prabhat"),

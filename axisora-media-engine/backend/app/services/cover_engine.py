@@ -17,8 +17,11 @@ from sqlalchemy.orm import Session
 from app.models.media import Video, VideoCover
 from app.services.storage import get_storage, get_temp_dir
 from app.services.visual_engine import (
+    TRACK_ACCENTS,
+    _draw_full_center_visual_panel,
     _load_font,
     _load_logo,
+    _make_tech_grid_backdrop,
     _svg_to_pil,
     load_cinematic_background,
     load_character_visual,
@@ -56,11 +59,62 @@ def _compose_cover_image(
     logo_position: str = "top_right",
     expression: str = "shocked",
     show_safe_guides: bool = False,
+    visual_mode: str = "sitcom_cast",
+    series_slug: str = "",
+    preview_snippet: str = "",
 ) -> Path:
     portrait = height > width
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    no_person_mode = visual_mode in ("diagram_only", "code_focus")
 
-    # Rich cinematic background
+    if no_person_mode:
+        track_accent, track_badge = TRACK_ACCENTS.get((series_slug or "").lower(), ("#22D3EE", "AXISORA TECH"))
+        bg = _make_tech_grid_backdrop(width, height, accent_hex=track_accent, bg_slug=background_slug)
+        draw = ImageDraw.Draw(bg)
+        pad_x = 56 if portrait else 52
+        # Track pill
+        pill_txt = (subline or track_badge).upper()
+        f_sub = _load_font(30 if portrait else 24, bold=True)
+        sb = draw.textbbox((0, 0), pill_txt, font=f_sub)
+        draw.rounded_rectangle([pad_x, 86 if portrait else 48, pad_x + (sb[2] - sb[0]) + 42, (86 if portrait else 48) + 56], radius=28, fill=track_accent)
+        draw.text((pad_x + 21, (86 if portrait else 48) + 11), pill_txt, font=f_sub, fill="#090D16")
+        # Big crisp headline
+        f_size = 76 if portrait else 56
+        f_head = _load_font(f_size, bold=True)
+        lines = textwrap.wrap(headline.upper().strip(), width=18 if portrait else 28)[:3]
+        hy_txt = 178 if portrait else 128
+        for li, ln in enumerate(lines):
+            col = "#FACC15" if li == len(lines) - 1 else "#FFFFFF"
+            draw.text((pad_x + 5, hy_txt + 5), ln, font=f_head, fill=(0, 0, 0, 220))
+            draw.text((pad_x, hy_txt), ln, font=f_head, fill=col)
+            hy_txt += int(f_size * 1.12)
+        # Sleek diagram or code visual card with ZERO cartoon characters!
+        _draw_full_center_visual_panel(
+            img=bg, width=width, height=height, pad=pad_x, portrait=portrait,
+            code_snippet=preview_snippet or "Input -> Concept -> Mastery\n+ Zero Fluff Visual Learning",
+            visual_type="diagram" if visual_mode == "diagram_only" else "code",
+            heading=headline, prog=0.45, accent_hex=track_accent, track_label=track_badge,
+            banner_bottom=hy_txt + 20, is_cover=True,
+        )
+        # Clean bottom brand footer on vertical Reel covers
+        if portrait:
+            draw = ImageDraw.Draw(bg)
+            f_ft = _load_font(28, bold=True)
+            ft = "LEARN. BUILD. LAUGH. GROW.  •  @AXISORAFORGE"
+            ftb = draw.textbbox((0, 0), ft, font=f_ft)
+            draw.text(((width - (ftb[2] - ftb[0])) // 2, height - 108), ft, font=f_ft, fill="#94A3B8")
+        # Small brand logo badge
+        logo_sz = 76 if portrait else 58
+        logo = _load_logo(logo_sz)
+        if logo:
+            lx, ly = width - logo_sz - 48, 48
+            draw = ImageDraw.Draw(bg)
+            draw.rounded_rectangle([lx - 8, ly - 8, lx + logo_sz + 8, ly + logo_sz + 8], radius=18, fill=(8, 12, 24, 215), outline=track_accent, width=2)
+            bg.alpha_composite(logo, (lx, ly))
+        bg.convert("RGB").save(out_path, format="PNG", optimize=True)
+        return out_path
+
+    # Rich cinematic background (sitcom_cast mode)
     bg = load_cinematic_background(background_slug, width, height, alert_mode=("crisis" in concept_name.lower() or "prod" in background_slug or "crash" in concept_name.lower()))
     if bg is None:
         bg = _svg_to_pil(render_background_svg(background_slug, width, height, alert_mode=True))
@@ -175,7 +229,13 @@ def _compose_cover_image(
     return out_path
 
 
-def generate_cover_suite(db: Session, video: Video, custom_headline: Optional[str] = None) -> list[VideoCover]:
+def generate_cover_suite(
+    db: Session,
+    video: Video,
+    custom_headline: Optional[str] = None,
+    visual_mode: str = "sitcom_cast",
+    series_slug: str = "",
+) -> list[VideoCover]:
     """Generate 3 distinct concepts for BOTH Instagram Reel Cover (1080×1920)
     AND YouTube Thumbnail (1280×720), linked to this video version.
     """
@@ -183,44 +243,97 @@ def generate_cover_suite(db: Session, video: Video, custom_headline: Optional[st
     work_dir = get_temp_dir(f"covers_v{video.id}")
     base_headline = (custom_headline or _default_headline(video)).strip()
 
-    concepts = [
-        {
-            "name": "Crisis Alert",
-            "headline": base_headline,
-            "subline": "FRIDAY 6 PM STORY",
-            "char": "junior-java-dev",
-            "sec": "senior-dev",
-            "bg": "prod-monitoring",
-            "pos": "top",
-            "expr": "shocked",
-            "score": 94.0,
-            "selected": True,
-        },
-        {
-            "name": "Senior vs Junior",
-            "headline": "WHO DEPLOYED ON FRIDAY?",
-            "subline": "DEVELOPER COMEDY",
-            "char": "senior-dev",
-            "sec": "junior-java-dev",
-            "bg": "dev-office",
-            "pos": "top",
-            "expr": "angry",
-            "score": 89.5,
-            "selected": False,
-        },
-        {
-            "name": "Code Crash",
-            "headline": "1 MISSING CONFIG = BOOM!",
-            "subline": "AXISORA FORGE",
-            "char": "angry-compiler",
-            "sec": "production-server",
-            "bg": "server-room",
-            "pos": "top",
-            "expr": "angry",
-            "score": 87.0,
-            "selected": False,
-        },
-    ]
+    if visual_mode in ("diagram_only", "code_focus"):
+        _, track_badge = TRACK_ACCENTS.get((series_slug or "").lower(), ("#22D3EE", "AXISORA TECH"))
+        snippet_sample = ""
+        if getattr(video, "script", None) and video.script.scenes:
+            for sc in sorted(video.script.scenes, key=lambda s: s.scene_order):
+                if sc.code_snippet and len(sc.code_snippet.strip()) >= 10:
+                    snippet_sample = sc.code_snippet.strip()
+                    break
+        concepts = [
+            {
+                "name": "Visual Flow",
+                "headline": base_headline,
+                "subline": track_badge,
+                "char": "",
+                "sec": "",
+                "bg": "digital-tech",
+                "pos": "top",
+                "expr": "neutral",
+                "score": 95.0,
+                "selected": True,
+                "snippet": snippet_sample or "Problem -> Visual Model -> Mastery",
+            },
+            {
+                "name": "Before vs After",
+                "headline": f"STOP CONFUSING {base_headline[:22]}",
+                "subline": f"{track_badge} • VISUAL",
+                "char": "",
+                "sec": "",
+                "bg": "developer-workstation",
+                "pos": "top",
+                "expr": "neutral",
+                "score": 91.0,
+                "selected": False,
+                "snippet": "- Common Beginner Trap\n- Hard To Debug Later\n+ Clear Mental Model\n+ Production Best Practice",
+            },
+            {
+                "name": "Core Concept",
+                "headline": f"{base_headline[:28]} IN 60 SEC",
+                "subline": "AXISORA FORGE",
+                "char": "",
+                "sec": "",
+                "bg": "database-world" if "mysql" in (series_slug or "") else "cloud-env",
+                "pos": "top",
+                "expr": "neutral",
+                "score": 89.0,
+                "selected": False,
+                "snippet": snippet_sample or "Step 1 -> Core Idea\nStep 2 -> How It Runs\nStep 3 -> Key Takeaway",
+            },
+        ]
+    else:
+        concepts = [
+            {
+                "name": "Crisis Alert",
+                "headline": base_headline,
+                "subline": "TECH COMEDY",
+                "char": "junior-java-dev",
+                "sec": "senior-dev",
+                "bg": "prod-monitoring",
+                "pos": "top",
+                "expr": "shocked",
+                "score": 94.0,
+                "selected": True,
+                "snippet": "",
+            },
+            {
+                "name": "Senior vs Junior",
+                "headline": base_headline,
+                "subline": "OFFICE DRAMA",
+                "char": "senior-dev",
+                "sec": "junior-java-dev",
+                "bg": "dev-office",
+                "pos": "top",
+                "expr": "angry",
+                "score": 89.5,
+                "selected": False,
+                "snippet": "",
+            },
+            {
+                "name": "Code Crash",
+                "headline": "1 MISTAKE = PROD DOWN!",
+                "subline": "AXISORA FORGE",
+                "char": "angry-compiler",
+                "sec": "production-server",
+                "bg": "server-room",
+                "pos": "top",
+                "expr": "angry",
+                "score": 87.0,
+                "selected": False,
+                "snippet": "",
+            },
+        ]
 
     # Replace prior generated covers for this exact video version so re-running never duplicates concepts!
     db.query(VideoCover).filter(VideoCover.video_id == video.id, VideoCover.version_number == video.version_number).delete(synchronize_session=False)
@@ -238,6 +351,9 @@ def generate_cover_suite(db: Session, video: Video, custom_headline: Optional[st
                 background_slug=c["bg"], concept_name=c["name"],
                 headline_position=c["pos"], logo_position="top_right",
                 expression=c["expr"],
+                visual_mode=visual_mode,
+                series_slug=series_slug,
+                preview_snippet=c.get("snippet", ""),
             )
             storage_key = f"videos/{video.id}/covers/v{video.version_number}_{fmt_key}_{slug}.png"
             storage.put_file(local_png, storage_key, "image/png")
@@ -272,12 +388,18 @@ def generate_cover_suite(db: Session, video: Video, custom_headline: Optional[st
 
 
 def regenerate_single_cover(db: Session, cover: VideoCover, updates: dict) -> VideoCover:
+    from app.services.content_engine import resolve_visual_mode
     for field in ("headline", "subline", "character_slug", "secondary_character_slug", "background_slug", "headline_position", "logo_position"):
         if field in updates and updates[field] is not None:
             setattr(cover, field, str(updates[field]))
     storage = get_storage()
     work_dir = get_temp_dir(f"cover_edit_{cover.id}")
     local_png = work_dir / f"edited_{cover.id}.png"
+    v_mode = "sitcom_cast"
+    s_slug = ""
+    if getattr(cover, "video", None) and getattr(cover.video, "script", None):
+        v_mode = resolve_visual_mode(cover.video.script.series, cover.video.script.category)
+        s_slug = (cover.video.script.series.slug if cover.video.script.series else "") or ""
     _compose_cover_image(
         out_path=local_png, width=cover.width, height=cover.height,
         headline=cover.headline, subline=cover.subline,
@@ -285,6 +407,7 @@ def regenerate_single_cover(db: Session, cover: VideoCover, updates: dict) -> Vi
         background_slug=cover.background_slug, concept_name=cover.concept_name,
         headline_position=cover.headline_position, logo_position=cover.logo_position,
         expression="shocked" if cover.character_slug == "junior-java-dev" else "angry",
+        visual_mode=v_mode, series_slug=s_slug,
     )
     key = f"videos/{cover.video_id}/covers/edited_{cover.id}_{abs(hash(cover.headline)) % 100000}.png"
     storage.put_file(local_png, key, "image/png")

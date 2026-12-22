@@ -615,10 +615,329 @@ def _draw_rich_subtitle(
         sy += line_h
 
 
+TRACK_ACCENTS: dict[str, tuple[str, str]] = {
+    "docker-visual": ("#0EA5E9", "DOCKER VISUAL"),
+    "java-basics": ("#F59E0B", "JAVA BASICS"),
+    "spring-boot-basics": ("#10B981", "SPRING BOOT"),
+    "mysql-basics": ("#8B5CF6", "MYSQL VISUAL"),
+}
+
+
+def _hex_rgb(hex_col: str) -> tuple[int, int, int]:
+    h = (hex_col or "#22D3EE").lstrip("#")
+    if len(h) == 6:
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return 34, 211, 238
+
+
+def _make_tech_grid_backdrop(width: int, height: int, accent_hex: str = "#22D3EE", bg_slug: str = "digital-tech") -> Image.Image:
+    """Create a sleek dark blueprint grid canvas for visual-only diagram/code tracks (zero persons)."""
+    pal = BACKGROUND_PALETTES.get(bg_slug, BACKGROUND_PALETTES["digital-tech"])
+    top_rgb = _hex_rgb(pal["top"])
+    bot_rgb = _hex_rgb(pal["bot"])
+    ac_rgb = _hex_rgb(accent_hex)
+    base = Image.new("RGBA", (width, height), (*top_rgb, 255))
+    d = ImageDraw.Draw(base)
+    # Subtle vertical gradient
+    for y in range(0, height, 6):
+        u = y / float(max(1, height))
+        r = int(top_rgb[0] * (1 - u) + bot_rgb[0] * u)
+        g = int(top_rgb[1] * (1 - u) + bot_rgb[1] * u)
+        b = int(top_rgb[2] * (1 - u) + bot_rgb[2] * u)
+        d.rectangle([0, y, width, y + 6], fill=(r, g, b, 255))
+    # Soft ambient radial glows
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([-width // 3, int(height * 0.08), int(width * 0.72), int(height * 0.58)], fill=(*ac_rgb, 48))
+    gd.ellipse([int(width * 0.35), int(height * 0.45), int(width * 1.28), int(height * 0.92)], fill=(255, 107, 43, 30))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=95))
+    base = Image.alpha_composite(base, glow)
+    # Subtle crisp engineering grid lines
+    grid = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    grd = ImageDraw.Draw(grid)
+    step = 64
+    for x in range(0, width, step):
+        grd.line([(x, 0), (x, height)], fill=(148, 163, 184, 18), width=1)
+    for y in range(0, height, step):
+        grd.line([(0, y), (width, y)], fill=(148, 163, 184, 18), width=1)
+    return Image.alpha_composite(base, grid)
+
+
+def _syntax_color(line: str, accent_hex: str) -> str:
+    s = line.strip()
+    if s.startswith(("//", "#", "--")):
+        return "#64748B"
+    if s.startswith("@"):
+        return "#4ADE80"
+    if any(s.startswith(k) for k in ("ERROR", "FAIL", "EXCEPTION", "- ")):
+        return "#FCA5A5"
+    if any(s.startswith(k) for k in ("+ ", "OK", "PASS", "200")):
+        return "#86EFAC"
+    if any(k in s for k in ("public ", "class ", "void ", "static ", "new ", "return ", "FROM ", "COPY ", "RUN ", "CMD ", "WORKDIR ", "SELECT ", "WHERE ", "JOIN ", "CREATE ", "INDEX ", "BEGIN", "COMMIT", "FOR UPDATE", "INSERT ", "UPDATE ", "DELETE ")):
+        return "#FCD34D"
+    if '"' in s or "'" in s:
+        return "#7DD3FC"
+    return "#F8FAFC"
+
+
+def _code_tab_title(code_snippet: str, visual_type: str, track_label: str) -> str:
+    low = (code_snippet or "").lower()
+    if "class " in low or "system.out" in low or "public static" in low:
+        return "Main.java"
+    if "@restcontroller" in low or "@springboot" in low or "@getmapping" in low or "@service" in low:
+        return "AppController.java"
+    if "from " in low and ("copy " in low or "run " in low or "cmd " in low or "workdir " in low):
+        return "Dockerfile"
+    if "services:" in low and "image:" in low:
+        return "docker-compose.yml"
+    if any(k in low for k in ("select ", "create table", "inner join", "left join", "group by", "for update", "explain ")):
+        return "query.sql"
+    if "docker " in low or "git " in low:
+        return "Terminal (bash)"
+    if visual_type == "diagram" or "->" in low or "→" in low:
+        return f"{track_label} FLOW"
+    return f"{track_label} EDITOR"
+
+
+def _draw_full_center_visual_panel(
+    img: Image.Image, width: int, height: int, pad: int, portrait: bool,
+    code_snippet: str, visual_type: str, heading: str, prog: float,
+    accent_hex: str, track_label: str, banner_bottom: int, is_cover: bool = False,
+) -> None:
+    """Render a large, full-center animated architecture diagram, before/after comparison,
+    or syntax-highlighted code editor card with progressive narration highlight (NO persons!).
+    """
+    draw = ImageDraw.Draw(img)
+    ac_rgb = _hex_rgb(accent_hex)
+    top_y = max(258, banner_bottom + 34) if portrait else max(158, banner_bottom + 24)
+    if is_cover:
+        bot_y = height - (180 if portrait else 64)
+    else:
+        bot_y = (height - 650) if portrait else (height - 220)
+    avail_h = max(260, bot_y - top_y)
+    panel_w = width - pad * 2
+
+    raw_lines = [ln.rstrip() for ln in (code_snippet or "").splitlines() if ln.strip()]
+    if not raw_lines:
+        raw_lines = [ln.strip() for ln in [heading or track_label, "Step 1 -> Core Idea", "Step 2 -> Clean Result"] if ln.strip()]
+
+    # Separate flow line(s) containing -> or →, comparison lines (- / +), and code lines
+    arrow_nodes: list[str] = []
+    extra_notes: list[str] = []
+    for ln in raw_lines:
+        clean_ln = ln.replace("→", "->")
+        if "->" in clean_ln and not clean_ln.strip().startswith(("//", "#", "return ", "->", "public ", "System.")):
+            parts = [p.strip() for p in clean_ln.split("->") if p.strip()]
+            if len(parts) >= 2 and len(arrow_nodes) == 0:
+                arrow_nodes = parts[:5]
+                continue
+        extra_notes.append(ln)
+
+    bad_lines = [ln.lstrip("- ").strip() for ln in raw_lines if ln.strip().startswith("- ")]
+    good_lines = [ln.lstrip("+ ").strip() for ln in raw_lines if ln.strip().startswith("+ ")]
+
+    # MODE A: Stacked Animated Architecture Flow Diagram (boxes + pulsing arrows!)
+    if (visual_type == "diagram" or len(arrow_nodes) >= 2) and len(arrow_nodes) >= 2:
+        n_steps = len(arrow_nodes)
+        has_notes = len(extra_notes) > 0
+        # Horizontal left-to-right flow on landscape 16:9 (super crisp for YouTube thumbnails!)
+        if not portrait and n_steps <= 4:
+            arrow_gap = 46
+            box_h = min(210, max(145, int(avail_h * (0.62 if has_notes else 0.72))))
+            box_w = (panel_w - arrow_gap * (n_steps - 1)) // n_steps
+            start_y = top_y + max(12, (avail_h - box_h - (84 if has_notes else 0)) // 2)
+            active_idx = min(n_steps - 1, int(max(0.0, min(0.999, prog)) * n_steps))
+            f_num = _load_font(24, bold=True)
+            f_node = _load_font(30, bold=True)
+            for si, label in enumerate(arrow_nodes):
+                bx = pad + si * (box_w + arrow_gap)
+                is_active = si == active_idx
+                is_done = si < active_idx
+                border_c = accent_hex if is_active else ("#10B981" if is_done else "#334155")
+                fill_c = (15, 29, 52, 248) if is_active else (10, 18, 34, 232)
+                if is_active:
+                    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                    ImageDraw.Draw(glow).rounded_rectangle([bx - 8, start_y - 8, bx + box_w + 8, start_y + box_h + 8], radius=28, fill=(*ac_rgb, 75))
+                    glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
+                    img.alpha_composite(glow)
+                    draw = ImageDraw.Draw(img)
+                draw.rounded_rectangle([bx, start_y, bx + box_w, start_y + box_h], radius=22, fill=fill_c, outline=border_c, width=5 if is_active else 3)
+                pill_col = accent_hex if is_active else ("#10B981" if is_done else "#1E293B")
+                draw.rounded_rectangle([bx + 20, start_y + 20, bx + 78, start_y + 62], radius=12, fill=pill_col)
+                ntxt = f"0{si + 1}"
+                nb = draw.textbbox((0, 0), ntxt, font=f_num)
+                draw.text((bx + 49 - (nb[2] - nb[0]) // 2, start_y + 26), ntxt, font=f_num, fill="#090D16" if (is_active or is_done) else "#CBD5E1")
+                wrapped = textwrap.wrap(label, width=13)[:2]
+                ty = start_y + 82
+                for wl in wrapped:
+                    draw.text((bx + 20, ty), wl, font=f_node, fill="#FFFFFF" if is_active else "#E2E8F0")
+                    ty += 38
+                if si < n_steps - 1:
+                    ax1 = bx + box_w + 4
+                    ax2 = bx + box_w + arrow_gap - 4
+                    aym = start_y + box_h // 2
+                    a_col = accent_hex if si <= active_idx else "#475569"
+                    draw.line([(ax1, aym), (ax2 - 10, aym)], fill=a_col, width=5)
+                    draw.polygon([(ax2 - 12, aym - 12), (ax2 - 12, aym + 12), (ax2, aym)], fill=a_col)
+                    if si == active_idx:
+                        draw.ellipse([((ax1 + ax2) // 2) - 8, aym - 8, ((ax1 + ax2) // 2) + 8, aym + 8], fill="#FEF08A")
+            return
+
+        flow_h = int(avail_h * (0.68 if has_notes else 0.90))
+        arrow_gap = 56 if portrait else 36
+        box_h = max(84, min(160 if is_cover else 146, (flow_h - arrow_gap * (n_steps - 1)) // n_steps))
+        total_flow_h = n_steps * box_h + (n_steps - 1) * arrow_gap
+        start_y = top_y + max(8, (flow_h - total_flow_h) // 2)
+        active_idx = min(n_steps - 1, int(max(0.0, min(0.999, prog)) * n_steps))
+
+        box_left = pad + (36 if portrait else int(width * 0.14))
+        box_right = width - pad - (36 if portrait else int(width * 0.14))
+        f_num = _load_font(26 if portrait else 22, bold=True)
+        f_node = _load_font(40 if portrait else 32, bold=True)
+        cx_mid = (box_left + box_right) // 2
+
+        for si, label in enumerate(arrow_nodes):
+            by = start_y + si * (box_h + arrow_gap)
+            is_active = si == active_idx
+            is_done = si < active_idx
+            border_c = accent_hex if is_active else ("#10B981" if is_done else "#334155")
+            fill_c = (15, 29, 52, 248) if is_active else (10, 18, 34, 232)
+            bw = 5 if is_active else 3
+            if is_active:
+                glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                ImageDraw.Draw(glow).rounded_rectangle(
+                    [box_left - 8, by - 8, box_right + 8, by + box_h + 8],
+                    radius=30, fill=(*ac_rgb, 65),
+                )
+                glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
+                img.alpha_composite(glow)
+                draw = ImageDraw.Draw(img)
+
+            draw.rounded_rectangle([box_left, by, box_right, by + box_h], radius=24, fill=fill_c, outline=border_c, width=bw)
+            # Left glowing step badge pill
+            pill_col = accent_hex if is_active else ("#10B981" if is_done else "#1E293B")
+            draw.rounded_rectangle([box_left + 20, by + (box_h - 54) // 2, box_left + 84, by + (box_h + 54) // 2], radius=14, fill=pill_col)
+            num_txt = f"0{si + 1}"
+            nb = draw.textbbox((0, 0), num_txt, font=f_num)
+            draw.text((box_left + 52 - (nb[2] - nb[0]) // 2, by + (box_h - (nb[3] - nb[1])) // 2 - 4), num_txt, font=f_num, fill="#090D16" if (is_active or is_done) else "#CBD5E1")
+
+            short_lbl = label[:28] if portrait else label[:38]
+            draw.text((box_left + 108, by + (box_h - 44) // 2 - 2), short_lbl, font=f_node, fill="#FFFFFF" if is_active else "#E2E8F0")
+
+            # Animated downward arrow connecting to next box
+            if si < n_steps - 1:
+                ay1 = by + box_h + 4
+                ay2 = by + box_h + arrow_gap - 6
+                a_col = accent_hex if si <= active_idx else "#475569"
+                draw.line([(cx_mid, ay1), (cx_mid, ay2 - 10)], fill=a_col, width=5)
+                draw.polygon([(cx_mid - 13, ay2 - 14), (cx_mid + 13, ay2 - 14), (cx_mid, ay2)], fill=a_col)
+                # Moving signal pulse traveling along active arrow
+                if si == active_idx:
+                    pulse_p = (prog * n_steps) % 1.0
+                    py_dot = int(ay1 + pulse_p * (ay2 - ay1 - 10))
+                    draw.ellipse([cx_mid - 8, py_dot - 8, cx_mid + 8, py_dot + 8], fill="#FEF08A")
+
+        # Bottom summary / comparison callouts
+        if has_notes:
+            ny = start_y + total_flow_h + 34
+            f_note = _load_mono_font(28 if portrait else 23)
+            for nt in extra_notes[:3]:
+                if ny + 62 > bot_y:
+                    break
+                is_bad = nt.strip().startswith("- ") or "ERROR" in nt.upper() or "SLOW" in nt.upper()
+                is_good = nt.strip().startswith("+ ") or "FAST" in nt.upper() or "OK" in nt.upper()
+                nf = (45, 14, 18, 238) if is_bad else ((10, 38, 28, 238) if is_good else (13, 22, 42, 238))
+                no = "#EF4444" if is_bad else ("#10B981" if is_good else accent_hex)
+                nt_clean = textwrap.shorten(nt, width=36 if portrait else 52, placeholder="...")
+                draw.rounded_rectangle([box_left, ny, box_right, ny + 58], radius=16, fill=nf, outline=no, width=3)
+                draw.text((box_left + 24, ny + 13), nt_clean, font=f_note, fill="#FCA5A5" if is_bad else ("#86EFAC" if is_good else "#E2E8F0"))
+                ny += 70
+        return
+
+    # MODE B: Before vs After Comparison Cards (Red WRONG vs Green BEST PRACTICE)
+    if bad_lines and good_lines:
+        card_gap = 36
+        card_h = max(180, min(330, (avail_h - card_gap) // 2))
+        y1 = top_y + max(10, (avail_h - (card_h * 2 + card_gap)) // 2)
+        y2 = y1 + card_h + card_gap
+        f_hdr = _load_font(26 if portrait else 22, bold=True)
+        f_txt = _load_mono_font(30 if portrait else 25)
+        for cy, title_c, bg_c, bd_c, lines_c, txt_c, active_phase in (
+            (y1, "BEFORE / COMMON MISTAKE", (36, 10, 14, 245), "#EF4444", bad_lines, "#FCA5A5", prog < 0.5),
+            (y2, "AFTER / BEST PRACTICE", (8, 36, 26, 245), "#10B981", good_lines, "#86EFAC", prog >= 0.5),
+        ):
+            draw.rounded_rectangle([pad, cy, pad + panel_w, cy + card_h], radius=26, fill=bg_c, outline=bd_c, width=6 if active_phase else 3)
+            hdr_b = draw.textbbox((0, 0), title_c, font=f_hdr)
+            pill_w = (hdr_b[2] - hdr_b[0]) + 44
+            draw.rounded_rectangle([pad + 24, cy + 20, pad + 24 + pill_w, cy + 66], radius=12, fill=bd_c)
+            draw.text((pad + 46, cy + 28), title_c, font=f_hdr, fill="#FFFFFF")
+            ly = cy + 92
+            for ln in lines_c[:4]:
+                for wl in textwrap.wrap(ln, width=36 if portrait else 52)[:2]:
+                    if ly > cy + card_h - 46:
+                        break
+                    draw.text((pad + 34, ly), wl, font=f_txt, fill=txt_c)
+                    ly += 44
+        return
+
+    # MODE C: Full-Center Syntax-Highlighted Code Editor (large 30-34px mono + line numbers + spotlight sweep!)
+    tab_label = _code_tab_title(code_snippet, visual_type, track_label)
+    f_size = 31 if portrait else 26
+    line_h = 54 if portrait else 44
+    wrap_w = 34 if portrait else 50
+    wrapped_rows: list[tuple[str, str, int]] = []
+    for li, ln in enumerate(raw_lines[:11], start=1):
+        col = _syntax_color(ln, accent_hex)
+        for sub_i, wl in enumerate(textwrap.wrap(ln, width=wrap_w)[:2]):
+            wrapped_rows.append((wl, col, li if sub_i == 0 else 0))
+
+    needed_h = 112 + len(wrapped_rows) * line_h + 44
+    card_h = max(380, min(avail_h, needed_h))
+    card_top = top_y + max(0, (avail_h - card_h) // 2)
+    draw.rounded_rectangle([pad, card_top, pad + panel_w, card_top + card_h], radius=28, fill=(8, 13, 24, 248), outline=accent_hex, width=4)
+    # macOS traffic lights + tab label
+    for i, dc in enumerate(("#EF4444", "#F59E0B", "#22C55E")):
+        draw.ellipse([pad + 28 + i * 30, card_top + 26, pad + 48 + i * 30, card_top + 46], fill=dc)
+    draw.text((pad + 132, card_top + 21), tab_label, font=_load_mono_font(25), fill="#E2E8F0")
+    draw.line([pad, card_top + 74, pad + panel_w, card_top + 74], fill=(148, 163, 184, 70), width=2)
+
+    active_row = min(max(0, len(wrapped_rows) - 1), int(max(0.0, min(0.999, prog)) * max(1, len(wrapped_rows))))
+    # Alpha-composite row highlight bands onto a separate RGBA layer so text stays 100% razor-sharp!
+    hl_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hl_layer)
+    ry_hl = card_top + 102
+    for ri, (wl, col, lnum) in enumerate(wrapped_rows):
+        if ry_hl > card_top + card_h - 52:
+            break
+        is_bad = wl.strip().startswith("- ") or "ERROR" in wl.upper()
+        is_good = wl.strip().startswith("+ ") or "OUTPUT:" in wl.upper() or "200 OK" in wl.upper()
+        if ri == active_row:
+            hd.rounded_rectangle([pad + 14, ry_hl - 8, pad + panel_w - 14, ry_hl + line_h - 10], radius=12, fill=(*ac_rgb, 56), outline=(*ac_rgb, 185), width=2)
+        elif is_bad:
+            hd.rounded_rectangle([pad + 14, ry_hl - 6, pad + panel_w - 14, ry_hl + line_h - 12], radius=10, fill=(220, 38, 38, 65))
+        elif is_good:
+            hd.rounded_rectangle([pad + 14, ry_hl - 6, pad + panel_w - 14, ry_hl + line_h - 12], radius=10, fill=(16, 185, 129, 55))
+        ry_hl += line_h
+    img.alpha_composite(hl_layer)
+    draw = ImageDraw.Draw(img)
+
+    f_code = _load_mono_font(f_size)
+    f_ln = _load_mono_font(23)
+    ry = card_top + 102
+    for ri, (wl, col, lnum) in enumerate(wrapped_rows):
+        if ry > card_top + card_h - 52:
+            break
+        if lnum:
+            draw.text((pad + 28, ry + 4), f"{lnum:02d}", font=f_ln, fill="#64748B")
+        draw.text((pad + 82, ry), wl, font=f_code, fill="#FFFFFF" if ri == active_row else col)
+        ry += line_h
+
+
 def _draw_cinematic_chrome(
     img: Image.Image, width: int, height: int, heading: str, visual_type: str,
     code_snippet: str, on_screen_text: str, is_end_screen: bool, scene_index: int, total_scenes: int,
-) -> None:
+    show_character: bool = True, track_badge: str = "", track_accent: str = "#FF6B2B",
+) -> int:
     portrait = height >= width
     pad = 44 if portrait else 54
     draw = ImageDraw.Draw(img)
@@ -629,12 +948,22 @@ def _draw_cinematic_chrome(
         draw.rounded_rectangle([pad, 40, pad + 60, 100] if portrait else [pad, 32, pad + 52, 84], radius=14, fill=(8, 12, 24, 185), outline=(255, 107, 43, 180), width=2)
         img.alpha_composite(logo, (pad + 6, 46 if portrait else 38))
 
+    # Optional track badge pill next to logo for visual-only educational series
+    if track_badge and not is_end_screen:
+        f_tb = _load_font(22 if portrait else 18, bold=True)
+        tbb = draw.textbbox((0, 0), track_badge.upper(), font=f_tb)
+        bx0 = pad + 76
+        by0 = 46 if portrait else 38
+        draw.rounded_rectangle([bx0, by0, bx0 + (tbb[2] - tbb[0]) + 32, by0 + 46], radius=23, fill=(8, 12, 24, 210), outline=track_accent, width=3)
+        draw.text((bx0 + 16, by0 + 9), track_badge.upper(), font=f_tb, fill=track_accent)
+
     # Punchy floating headline sticker (tracks banner_bottom so code card NEVER overlaps headline!)
     banner_bottom = 110 if portrait else 88
     if on_screen_text and not is_end_screen:
         is_alert = any(k in on_screen_text.upper() for k in ("ALERT", "DOWN", "FAIL", "ERROR", "DISASTER"))
         is_ok = any(k in on_screen_text.upper() for k in ("ONLINE", "FIXED", "BACK", "SAFE", "RESOLVED", "SUCCESS"))
         fill_c = (220, 38, 38, 242) if is_alert else ((16, 185, 129, 236) if is_ok else (12, 18, 34, 236))
+        outline_c = "#FEF08A" if is_alert else (track_accent if not show_character else "#FFFFFF")
         f_ot = _load_font(42 if portrait else 36, bold=True)
         wrapped = textwrap.wrap(on_screen_text.upper(), width=24 if portrait else 34)[:2]
         hy = 122 if portrait else 92
@@ -642,7 +971,7 @@ def _draw_cinematic_chrome(
         max_w = max(draw.textbbox((0, 0), ln, font=f_ot)[2] for ln in wrapped)
         box_h = len(wrapped) * line_step + 24
         ox = (width - (max_w + 52)) // 2 if portrait else pad
-        draw.rounded_rectangle([ox, hy, ox + max_w + 52, hy + box_h], radius=18, fill=fill_c, outline="#FEF08A" if is_alert else "#FFFFFF", width=3)
+        draw.rounded_rectangle([ox, hy, ox + max_w + 52, hy + box_h], radius=18, fill=fill_c, outline=outline_c, width=3)
         ty = hy + 12
         for ln in wrapped:
             lw = draw.textbbox((0, 0), ln, font=f_ot)[2]
@@ -650,8 +979,8 @@ def _draw_cinematic_chrome(
             ty += line_step
         banner_bottom = hy + box_h
 
-    # Large mobile-readable Code / Terminal Card (auto-fits content tightly + keeps highlight on wrapped lines!)
-    if visual_type in ("code", "terminal", "diagram") and code_snippet and not is_end_screen:
+    # Large mobile-readable Code / Terminal Card (ONLY in character mode; visual-only mode uses _draw_full_center_visual_panel!)
+    if show_character and visual_type in ("code", "terminal", "diagram") and code_snippet and not is_end_screen:
         card_top = max(220, banner_bottom + 26) if portrait else max(150, banner_bottom + 20)
         card_w = width - pad * 2 if portrait else int(width * 0.58)
         wrap_w = 42 if portrait else 44
@@ -735,6 +1064,7 @@ def _draw_cinematic_chrome(
         wb = draw.textbbox((0, 0), wm, font=f_wm)
         draw.rounded_rectangle([width - pad - (wb[2] - wb[0]) - 28, 44, width - pad, 86], radius=21, fill=(8, 12, 24, 175))
         draw.text((width - pad - (wb[2] - wb[0]) - 14, 52), wm, font=f_wm, fill="#E2E8F0")
+    return banner_bottom
 
 
 def _apply_rewind_fx(frame: Image.Image, frame_i: int, width: int, height: int) -> Image.Image:
@@ -767,41 +1097,45 @@ def render_animated_scene_frames(
     brand_tagline: str = "Learn. Build. Laugh. Grow.", scene_index: int = 1,
     total_scenes: int = 9, is_end_screen: bool = False, is_rewind_flashback: bool = False,
     anim_fps: int = 15, scene_photo_path: Optional[Path] = None,
+    visual_mode: str = "sitcom_cast", show_character: bool = True, series_slug: str = "",
 ) -> tuple[list[Path], Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     portrait = height >= width
     pad = 44 if portrait else 54
-    alert_mode = any(k in f"{on_screen_text} {code_snippet}".upper() for k in ("ALERT", "ERROR", "FAIL", "DOWN", "BOOM"))
+    no_person_mode = (not show_character) or (visual_mode in ("diagram_only", "code_focus"))
+    track_accent, track_badge = TRACK_ACCENTS.get((series_slug or "").lower(), ("#22D3EE", series_badge if no_person_mode else ""))
+    alert_mode = (not no_person_mode) and any(k in f"{on_screen_text} {code_snippet}".upper() for k in ("ALERT", "ERROR", "FAIL", "DOWN", "BOOM"))
     green_mode = any(k in f"{on_screen_text} {heading}".upper() for k in ("ONLINE", "FIXED", "BACK", "RESOLUTION"))
     scene_mood = "recovery" if green_mode else ("alert" if alert_mode else "office")
-
-    # Pick scene-appropriate background: use workstation focus for coding/fix scenes,
-    # and NEVER use red server room during positive fix/resolution scenes!
-    effective_bg = background_slug
-    if visual_type in ("code", "terminal", "diagram") and (green_mode or not alert_mode):
-        effective_bg = "dev_workstation_focus" if (SETS_DIR / "dev_workstation_focus.jpg").exists() else "dev-office"
-    elif green_mode and background_slug in ("server-room", "prod-monitoring"):
-        effective_bg = "dev-office"
 
     # Oversize background slightly (+7%) for smooth 2.5D depth parallax opposite to character sway!
     px_margin_w = int(width * 0.035)
     px_margin_h = int(height * 0.025)
-    bg_full = load_cinematic_background(effective_bg, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode, green_mode=green_mode)
-    if bg_full is None:
-        bg_full = _svg_to_pil(render_background_svg(background_slug, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode))
+    if no_person_mode and not is_end_screen:
+        bg_full = _make_tech_grid_backdrop(width + px_margin_w * 2, height + px_margin_h * 2, accent_hex=track_accent, bg_slug=background_slug)
+    else:
+        effective_bg = background_slug
+        if visual_type in ("code", "terminal", "diagram") and (green_mode or not alert_mode):
+            effective_bg = "dev_workstation_focus" if (SETS_DIR / "dev_workstation_focus.jpg").exists() else "dev-office"
+        elif green_mode and background_slug in ("server-room", "prod-monitoring"):
+            effective_bg = "dev-office"
+        bg_full = load_cinematic_background(effective_bg, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode, green_mode=green_mode)
+        if bg_full is None:
+            bg_full = _svg_to_pil(render_background_svg(background_slug, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode))
 
-    # Auto-populate a punchy hook banner on Scene 1 when none was provided so the top frame never sits empty!
+    # Auto-populate a punchy hook banner on Scene 1 (and headings in visual-only mode!) so the top frame never sits empty!
     effective_on_screen = on_screen_text.strip()
-    if not effective_on_screen and scene_index == 1 and not is_end_screen and heading:
+    if not effective_on_screen and not is_end_screen and (scene_index == 1 or no_person_mode) and heading:
         effective_on_screen = heading.strip().upper()[:28]
 
     # Pre-render static LOCKED chrome overlay once (logo, headline sticker, code panel, end card)
     # Chrome is composited AFTER scene/camera motion so subtitles & watermark NEVER crop or bounce!
     chrome_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    _draw_cinematic_chrome(
+    banner_bottom = _draw_cinematic_chrome(
         img=chrome_layer, width=width, height=height, heading=heading, visual_type=visual_type,
         code_snippet=code_snippet, on_screen_text=effective_on_screen, is_end_screen=is_end_screen,
         scene_index=scene_index, total_scenes=total_scenes,
+        show_character=(not no_person_mode), track_badge=track_badge if no_person_mode else "", track_accent=track_accent,
     )
 
     n_frames = max(8, int(round(duration_sec * anim_fps)))
@@ -813,7 +1147,7 @@ def render_animated_scene_frames(
     # When a fresh photorealistic AI scene photograph is provided (via Gemini Image API),
     # use true Ken Burns camera motion on the full-bleed photo instead of pasting a static cutout!
     photoreal_base: Optional[Image.Image] = None
-    if scene_photo_path and Path(scene_photo_path).exists() and not is_end_screen and visual_type == "character":
+    if (not no_person_mode) and scene_photo_path and Path(scene_photo_path).exists() and not is_end_screen and visual_type == "character":
         try:
             raw_im = Image.open(scene_photo_path).convert("RGB")
             iw, ih = raw_im.size
@@ -873,7 +1207,14 @@ def render_animated_scene_frames(
         active_action = (active_line or {}).get("action") or character_action
         siren_flash = (0.45 + 0.55 * math.sin(t_sec * 13.0)) if (alert_mode and not green_mode) else 0.0
 
-        if not is_end_screen and photoreal_base is None:
+        if no_person_mode and not is_end_screen:
+            _draw_full_center_visual_panel(
+                img=frame, width=width, height=height, pad=pad, portrait=portrait,
+                code_snippet=code_snippet, visual_type=visual_type, heading=heading,
+                prog=prog, accent_hex=track_accent, track_label=track_badge or "TECH",
+                banner_bottom=banner_bottom,
+            )
+        elif not is_end_screen and photoreal_base is None:
             primary_speaking = (speaker == character_slug)
             sec_speaking = bool(secondary_character_slug and speaker == secondary_character_slug)
             m_main = mouth_shape_at(lip_sync_data, t_sec, character_slug, default="closed") if primary_speaking else "closed"
@@ -956,6 +1297,7 @@ def render_animated_scene_frames(
             _draw_rich_subtitle(
                 draw=ImageDraw.Draw(frame), width=width, height=height, pad=pad, portrait=portrait,
                 speaker_slug=speaker, text=sub_txt, style=subtitle_style, highlight_keywords=highlight_keywords,
+                hide_speaker_badge=no_person_mode,
             )
         rgb = frame.convert("RGB")
         if i == min(n_frames - 1, max(0, n_frames // 3)):

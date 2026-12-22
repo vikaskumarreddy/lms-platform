@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models.content import Character, Scene, Script, VoiceProfile
 from app.models.media import GeneratedAsset, Video, VideoApproval
 from app.services.budget import record_usage
+from app.services.content_engine import resolve_visual_mode
 from app.services.cover_engine import generate_cover_suite
 from app.services.notifications import create_notification
 from app.services.qa_engine import run_quality_checks
@@ -204,6 +205,9 @@ def render_video_from_script(
         scenes = sorted(script.scenes, key=lambda s: s.scene_order)
         if not scenes:
             raise ValueError("Script contains no scenes to render.")
+        visual_mode = resolve_visual_mode(script.series, script.category)
+        show_char = (visual_mode == "sitcom_cast")
+        series_slug = (script.series.slug if script.series else "") or ""
 
         voice_by_id = {vp.id: vp for vp in db.query(VoiceProfile).all()}
         default_vp = next(iter(voice_by_id.values()), None)
@@ -243,9 +247,9 @@ def render_video_from_script(
             scene.audio_path = aud_key
             _register_asset(db, script.id, scene.id, "audio", aud_key, "audio/wav", aud_size, aud_hash, backend_name, {"providers": tts_bundle["providers_used"]})
 
-            # Generate fresh photorealistic 9:16/16:9 office scene keyframe via Gemini Image API when available
+            # Generate fresh photorealistic 9:16/16:9 office scene keyframe via Gemini Image API ONLY for sitcom_cast mode
             ai_photo_path = None
-            if scene.visual_type == "character" and idx != total_scenes:
+            if show_char and scene.visual_type == "character" and idx != total_scenes:
                 try:
                     from app.services.media_providers.gemini_image import generate_photoreal_scene_image
                     ar = "9:16" if height >= width else "16:9"
@@ -290,6 +294,9 @@ def render_video_from_script(
                 is_rewind_flashback=bool(scene.is_rewind_flashback),
                 anim_fps=anim_fps,
                 scene_photo_path=ai_photo_path,
+                visual_mode=visual_mode,
+                show_character=show_char,
+                series_slug=series_slug,
             )
 
             img_key, img_size, img_hash = storage.put_file(poster_png, f"videos/{video.id}/frames/scene_{idx:02d}.png", "image/png")
@@ -480,7 +487,7 @@ def render_video_from_script(
         video.render_progress_pct = 90.0
         db.commit()
         try:
-            generate_cover_suite(db, video)
+            generate_cover_suite(db, video, visual_mode=visual_mode, series_slug=series_slug)
         except Exception as exc:
             logger.warning("Cover suite generation skipped: %s", exc)
 
@@ -568,8 +575,11 @@ def rerender_single_scene(db: Session, video: Video, scene_order: int, anim_fps:
             shot_type=target.shot_type or "medium", code_snippet=target.code_snippet,
             on_screen_text=target.on_screen_text, highlight_keywords=target.highlight_keywords or None,
             subtitle_style=script.subtitle_style or "comedy", scene_index=scene_order,
-            total_scenes=len(scenes), is_end_screen=(scene_order == len(scenes)),
+            total_scenes=len(scenes), is_end_screen=False,
             is_rewind_flashback=bool(target.is_rewind_flashback), anim_fps=anim_fps,
+            visual_mode=resolve_visual_mode(script.series, script.category),
+            show_character=(resolve_visual_mode(script.series, script.category) == "sitcom_cast"),
+            series_slug=(script.series.slug if script.series else "") or "",
         )
         img_key, _, _ = storage.put_file(poster_png, f"videos/{video.id}/frames/scene_{scene_order:02d}.png", "image/png")
         target.frame_path = img_key
