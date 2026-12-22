@@ -501,7 +501,7 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
         from app.models.media import VideoCover
         sel_cov = (
             db.query(VideoCover)
-            .filter(VideoCover.video_id == video.id, VideoCover.platform == "youtube_16x9", VideoCover.is_selected.is_(True))
+            .filter(VideoCover.video_id == video.id, VideoCover.platform_format == "youtube_thumb_16x9", VideoCover.is_selected.is_(True))
             .first()
         )
         if sel_cov and sel_cov.storage_key and storage.exists(sel_cov.storage_key):

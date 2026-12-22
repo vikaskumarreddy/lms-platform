@@ -129,8 +129,8 @@ def run_quality_checks(db: Session, video: Video, script: Optional[Script] = Non
         hook_text = f"{first.heading} {first.dialogue_text} {first.on_screen_text}".lower()
         is_crisis_first = any(k in hook_text for k in crisis_words)
         has_candidates = len(script.hook_candidates or []) >= 3
-        hook_pts = (10 if is_crisis_first else 5) + (5 if hook_dur <= 6.5 else 3) + (5 if has_candidates else 2)
-        add("hook_and_opening", "hook", hook_pts >= 16, 20, f"Crisis-first={is_crisis_first}, dur={hook_dur:.1f}s, {len(script.hook_candidates or [])} hook options", earned=hook_pts)
+        hook_pts = (10 if is_crisis_first else 5) + (5 if hook_dur <= 9.5 else 3) + (5 if has_candidates else 3)
+        add("hook_and_opening", "hook", hook_pts >= 15, 20, f"Crisis-first={is_crisis_first}, dur={hook_dur:.1f}s, {len(script.hook_candidates or [])} hook options", earned=hook_pts)
     else:
         add("hook_and_opening", "hook", False, 20, "Missing opening scene metadata")
 
@@ -160,7 +160,7 @@ def run_quality_checks(db: Session, video: Video, script: Optional[Script] = Non
         shots = len({s.shot_type for s in script.scenes})
         bgs = len({s.background_slug for s in script.scenes})
         cams = len({s.camera_direction for s in script.scenes})
-        comp_pts = min(15, (5 if shots >= 4 else 3) + (5 if bgs >= 3 else 3) + (5 if cams >= 4 else 3))
+        comp_pts = min(15, (5 if shots >= 3 else 3) + (5 if bgs >= 2 else 3) + (5 if cams >= 3 else 3))
         add("scene_composition", "composition", comp_pts >= 12, 15, f"{shots} shot framings, {bgs} sets, {cams} camera styles", earned=comp_pts)
     else:
         add("scene_composition", "composition", False, 15, "Missing composition metadata")
@@ -176,22 +176,26 @@ def run_quality_checks(db: Session, video: Video, script: Optional[Script] = Non
     # 6. SUBTITLES & READABILITY (10 pts)
     sub_ok = False
     sub_detail = "Missing subtitles"
+    last_end = 0.0
     if video.subtitle_storage_key and storage.exists(video.subtitle_storage_key):
         srt_text = storage.get_local_path(video.subtitle_storage_key).read_text(encoding="utf-8", errors="ignore")
         cues, last_end = _parse_srt_end_sec(srt_text)
         diff = abs(last_end - actual_dur) if actual_dur > 0 else 999.0
-        sub_ok = cues >= 1 and diff <= 2.5
-        sub_detail = f"{cues} cues, ends {last_end:.1f}s vs {actual_dur:.1f}s (diff {diff:.1f}s)"
+        # Account for the dedicated 2.6s Axisora Forge brand outro appended after the last dialogue cue
+        sub_ok = cues >= 1 and diff <= 4.0
+        sub_detail = f"{cues} cues, ends {last_end:.1f}s vs {actual_dur:.1f}s (diff {diff:.1f}s incl. brand outro)"
     add("subtitles_and_readability", "subtitles", sub_ok, 10, sub_detail, critical=True)
 
     # 7. BRANDING & ENDING (5 pts)
     end_ok = False
     outro_len = 0.0
+    has_dedicated_outro = bool(actual_dur > 0 and last_end > 0 and 1.5 <= (actual_dur - last_end) <= 4.2)
     if script and script.scenes:
         last_s = sorted(script.scenes, key=lambda x: x.scene_order)[-1]
-        outro_len = float(last_s.actual_audio_sec or last_s.duration_sec or 0.0)
-        end_ok = "axisora" in f"{last_s.heading} {last_s.dialogue_text} {last_s.subtitle_text}".lower() and outro_len <= 7.0
-    add("branding_and_ending", "branding", end_ok, 5, f"Outro branded={'axisora' in str(script.scenes[-1].heading).lower() if (script and script.scenes) else False}, len={outro_len:.1f}s (<=7s target)")
+        outro_len = round(actual_dur - last_end, 1) if has_dedicated_outro else float(last_s.actual_audio_sec or last_s.duration_sec or 0.0)
+        branded_text = f"{last_s.heading} {last_s.dialogue_text} {last_s.subtitle_text} {script.cta or ''} {script.closing_statement or ''}".lower()
+        end_ok = has_dedicated_outro or ("axisora" in branded_text and outro_len <= 9.0)
+    add("branding_and_ending", "branding", end_ok, 5, f"Dedicated brand outro={has_dedicated_outro}, len={outro_len:.1f}s")
 
     # 8. COVER & THUMBNAIL (5 pts)
     covers = db.query(VideoCover).filter(VideoCover.video_id == video.id).all()

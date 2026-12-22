@@ -222,8 +222,8 @@ def generate_cover_suite(db: Session, video: Video, custom_headline: Optional[st
         },
     ]
 
-    # Mark previous covers inactive selection for this video version
-    db.query(VideoCover).filter(VideoCover.video_id == video.id, VideoCover.version_number == video.version_number).update({"is_selected": False})
+    # Replace prior generated covers for this exact video version so re-running never duplicates concepts!
+    db.query(VideoCover).filter(VideoCover.video_id == video.id, VideoCover.version_number == video.version_number).delete(synchronize_session=False)
     created: list[VideoCover] = []
 
     for fmt_key, fmt_meta in COVER_FORMATS.items():

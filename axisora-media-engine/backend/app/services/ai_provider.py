@@ -115,27 +115,35 @@ def _call_gemini(prompt: str, system_prompt: str, api_key: str, model: str) -> A
     with httpx.Client(timeout=35.0) as client:
         for cand in candidates:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand}:generateContent"
-            try:
-                resp = client.post(url, params={"key": api_key}, json=payload)
-                if resp.status_code in (404, 429, 500, 503):
-                    logger.warning("Gemini model %s returned HTTP %s; trying next fallback model", cand, resp.status_code)
-                    last_exc = RuntimeError(f"HTTP {resp.status_code} on {cand}: {resp.text[:220]}")
-                    continue
-                resp.raise_for_status()
-                data = resp.json()
-                text = data["candidates"][0]["content"]["parts"][0]["text"]
-                usage = data.get("usageMetadata", {})
-                return AIProviderResult(
-                    text=text,
-                    provider="gemini",
-                    model=cand,
-                    tokens_in=int(usage.get("promptTokenCount", len(prompt) // 4)),
-                    tokens_out=int(usage.get("candidatesTokenCount", len(text) // 4)),
-                )
-            except Exception as exc:
-                last_exc = exc
-                logger.warning("Gemini model %s failed: %s", cand, exc)
-                continue
+            # Retry primary model once on transient 503 before dropping to lighter model
+            tries = 2 if cand == candidates[0] else 1
+            for attempt in range(tries):
+                try:
+                    resp = client.post(url, params={"key": api_key}, json=payload)
+                    if resp.status_code == 503 and attempt + 1 < tries:
+                        import time as _t
+                        logger.warning("Gemini model %s returned HTTP 503; retrying once in 2s...", cand)
+                        _t.sleep(2.0)
+                        continue
+                    if resp.status_code in (404, 429, 500, 503):
+                        logger.warning("Gemini model %s returned HTTP %s; trying next fallback model", cand, resp.status_code)
+                        last_exc = RuntimeError(f"HTTP {resp.status_code} on {cand}: {resp.text[:220]}")
+                        break
+                    resp.raise_for_status()
+                    data = resp.json()
+                    text = data["candidates"][0]["content"]["parts"][0]["text"]
+                    usage = data.get("usageMetadata", {})
+                    return AIProviderResult(
+                        text=text,
+                        provider="gemini",
+                        model=cand,
+                        tokens_in=int(usage.get("promptTokenCount", len(prompt) // 4)),
+                        tokens_out=int(usage.get("candidatesTokenCount", len(text) // 4)),
+                    )
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning("Gemini model %s failed: %s", cand, exc)
+                    break
     raise last_exc or RuntimeError("All Gemini fallback models failed")
 
 

@@ -69,7 +69,15 @@ Topic summary: {topic.summary}
 Verified key facts:
 {facts_text}
 Language: {language}
-Target duration: {target_duration_sec} seconds ({scene_count} vivid scenes: Hook -> Escalation -> Mentor Roast -> Investigation -> Safe Fix -> Punchline)
+Target duration: {target_duration_sec} seconds (MANDATORY: EXACTLY 6 DETAILED SCENES — NEVER compress into 3 scenes!):
+  Scene 1: Problem Hook (instant disaster + bold on_screen_text)
+  Scene 2: Root Cause & Why Naive Fix Fails (e.g., why --force or skipping key rotation destroys prod)
+  Scene 3: Step 1 — First Real Command/Action & WHY it works (`visual_type: "terminal"` or `"code"`, non-empty `code_snippet`)
+  Scene 4: Step 2 — Modify/Inspect/Verify File or Output (`visual_type: "code"` or `"terminal"`, non-empty `code_snippet`)
+  Scene 5: Step 3 — Complete Final Fix & Safe Push/Verification (`visual_type: "terminal"`, non-empty `code_snippet`)
+  Scene 6: Victory Reaction, Memorable Punchline & Axisora Forge CTA
+Use AT LEAST 3 DIFFERENT `background_slug` values and 4 different `shot_type` / `camera_direction` values across the 6 scenes!
+Include `"hook_candidates"` with 3 alternative opening hooks!
 Available characters (use exact slug): {char_list}
 Available backgrounds: dev-office, college-classroom, developer-workstation, server-room, prod-monitoring, interview-room, digital-tech
 Available visual_type: character, code, diagram, terminal, browser, title_card
@@ -83,6 +91,11 @@ Return JSON with this exact structure (include rich multi-speaker `dialogue_line
   "target_audience": "Indian engineering students, freshers & software developers",
   "content_objective": "Entertain + teach one practical real-world engineering skill safely",
   "hook": "Opening scroll-stopping problem line",
+  "hook_candidates": [
+    {{"style": "problem_first", "hook_line": "Alternative hook 1", "score": 92}},
+    {{"style": "curiosity", "hook_line": "Alternative hook 2", "score": 88}},
+    {{"style": "funny_reaction", "hook_line": "Alternative hook 3", "score": 85}}
+  ],
   "closing_statement": "Funny memorable punchline takeaway",
   "cta": "Follow Axisora Forge for more Tech Comedy!",
   "metadata_pack": {{
@@ -516,6 +529,26 @@ def generate_script_from_topic(
         operation="script_generation",
     )
 
+    # Guard against lazy 3-scene LLM outputs: auto-retry ONCE demanding all 6 detailed scenes!
+    if parsed and len(parsed.get("scenes") or []) < 5:
+        logger.warning("LLM returned only %d scenes for topic #%s; retrying once for full 6-scene detail", len(parsed.get("scenes") or []), topic.id)
+        retry_prompt = (
+            prompt
+            + f"\n\nIMPORTANT RETRY: Your previous answer only had {len(parsed.get('scenes') or [])} scenes. "
+            "That is TOO SHORT and skips the step-by-step explanation! "
+            "You MUST return ALL 6 distinct scenes (Scene 1..6), with complete step-by-step commands/verification in Scenes 3, 4, and 5, "
+            "and at least 3 different background_slug values!"
+        )
+        parsed2, ai_res2 = generate_structured_json(
+            db=db,
+            prompt=retry_prompt,
+            system_prompt=SYSTEM_PROMPT,
+            preferred_provider=preferred_provider,
+            operation="script_generation_retry",
+        )
+        if parsed2 and len(parsed2.get("scenes") or []) >= len(parsed.get("scenes") or []):
+            parsed, ai_res = parsed2, ai_res2
+
     if not parsed or not parsed.get("scenes"):
         payload = _offline_compose_script(topic, category, series, lang, dur)
         provider_label = "template_offline"
@@ -544,6 +577,14 @@ def generate_script_from_topic(
             full_dialogue_lines.append(f"[{s.get('character_slug', 'senior-dev')}] {s.get('dialogue_text', '')}")
     full_dialogue = payload.get("full_dialogue") or "\n".join(full_dialogue_lines)
 
+    raw_hooks = payload.get("hook_candidates") if isinstance(payload.get("hook_candidates"), list) else []
+    if len(raw_hooks) < 3 and payload.get("hook"):
+        raw_hooks = [
+            {"style": "problem_first", "hook_line": str(payload.get("hook")), "score": 92},
+            {"style": "curiosity", "hook_line": f"Why does {topic.title[:50]} break in real teams?", "score": 87},
+            {"style": "funny_reaction", "hook_line": f"Junior devs vs {topic.title[:45]}!", "score": 84},
+        ]
+
     script = Script(
         topic_id=topic.id,
         category_id=category.id if category else None,
@@ -554,6 +595,7 @@ def generate_script_from_topic(
         language=lang,
         target_duration_sec=dur,
         hook=str(payload.get("hook") or ""),
+        hook_candidates=raw_hooks,
         full_dialogue=full_dialogue,
         closing_statement=str(payload.get("closing_statement") or ""),
         cta=str(payload.get("cta") or "Follow @axisoraforge — Learn. Build. Laugh. Grow."),
