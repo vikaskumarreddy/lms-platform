@@ -18,10 +18,12 @@ from sqlalchemy.orm import Session
 from app.models.media import Video, VideoCover
 from app.services.storage import get_storage, get_temp_dir
 from app.services.visual_engine import (
+    # Always import _load_mono_font inside cover_engine? Add it cleanly below!
     TRACK_ACCENTS,
     _draw_full_center_visual_panel,
     _load_font,
     _load_logo,
+    _load_mono_font,
     _make_tech_grid_backdrop,
     _svg_to_pil,
     load_cinematic_background,
@@ -38,11 +40,9 @@ COVER_FORMATS = {
 
 
 def _default_headline(video: Video) -> str:
-    t = (video.title or "").lower()
-    if "friday" in t or "worst nightmare" in t:
-        return "ONE SMALL CHANGE. PRODUCTION DOWN!"
-    clean = (video.title or "TECH STORY").split("|")[0].strip()
-    words = clean.split()[:6]
+    # Clean default headline (never hardcode generic slogans when video title explains the topic!)
+    clean_base = re.sub(r"^D\d{1,3}\s*[—–-]\s*", "", (video.title or "TECH STORY").split("|")[0].strip())
+    words = clean_base.split()[:6]
     return " ".join(words).upper()
 
 
@@ -57,6 +57,80 @@ def _extract_part_label(video: Optional[Video], subline: str = "", headline: str
         if m:
             return f"PART {int(m.group(1)):02d}"
     return ""
+
+
+def _draw_tech_overlay(img: Image.Image, series_slug: str, accent_hex: str) -> None:
+    """Paint subtle, unmistakable technology-matched watermark graphics over the cover background
+    so viewers recognize Docker / Java / Spring Boot / MySQL / Git within 0.3 seconds!
+    """
+    w, h = img.size
+    slug = (series_slug or "").lower()
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+
+    if "docker" in slug:
+        # Stacked shipping containers silhouette + cloud nodes (subtle cyan glow)
+        c_line = (14, 165, 233, 54)
+        c_fill = (14, 165, 233, 22)
+        base_x, base_y = int(w * 0.56), int(h * 0.62)
+        box_w, box_h = 92, 62
+        for row, count in ((0, 4), (1, 3), (2, 1)):
+            for col in range(count):
+                x0 = base_x + col * (box_w + 10) - (row * 20)
+                y0 = base_y - row * (box_h + 10)
+                od.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=8, fill=c_fill, outline=c_line, width=3)
+                od.line([(x0 + 22, y0 + 8), (x0 + 22, y0 + box_h - 8)], fill=c_line, width=2)
+                od.line([(x0 + 46, y0 + 8), (x0 + 46, y0 + box_h - 8)], fill=c_line, width=2)
+                od.line([(x0 + 70, y0 + 8), (x0 + 70, y0 + box_h - 8)], fill=c_line, width=2)
+        # Watermark text
+        f_wm = _load_mono_font(126 if h > w else 96)
+        od.text((-18, int(h * 0.78)), "DOCKER", font=f_wm, fill=(14, 165, 233, 26))
+
+    elif "java" in slug and "spring" not in slug:
+        # Giant faint Java { } braces + steam arcs + bytecode hex rings
+        f_br = _load_mono_font(340 if h > w else 220)
+        od.text((int(w * 0.62), int(h * 0.08)), "{ }", font=f_br, fill=(245, 158, 11, 32))
+        cx, cy = int(w * 0.80), int(h * 0.76)
+        for r in (95, 145, 195):
+            od.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(245, 158, 11, 28), width=3)
+        f_wm = _load_mono_font(120 if h > w else 88)
+        od.text((28, int(h * 0.79)), "JVM • .class", font=f_wm, fill=(245, 158, 11, 24))
+
+    elif "spring" in slug:
+        # Emerald microservice node mesh + giant '@' annotation watermark
+        pts = [
+            (int(w * 0.14), int(h * 0.74)), (int(w * 0.36), int(h * 0.82)),
+            (int(w * 0.62), int(h * 0.72)), (int(w * 0.84), int(h * 0.80)),
+            (int(w * 0.76), int(h * 0.18)), (int(w * 0.90), int(h * 0.28)),
+        ]
+        for i in range(len(pts) - 1):
+            od.line([pts[i], pts[i + 1]], fill=(16, 185, 129, 44), width=3)
+        for px, py in pts:
+            od.ellipse([px - 18, py - 18, px + 18, py + 18], fill=(16, 185, 129, 32), outline=(16, 185, 129, 68), width=3)
+        f_at = _load_mono_font(260 if h > w else 180)
+        od.text((int(w * 0.66), int(h * 0.04)), "@", font=f_at, fill=(16, 185, 129, 34))
+        f_wm = _load_mono_font(104 if h > w else 80)
+        od.text((24, int(h * 0.80)), "SPRING BOOT", font=f_wm, fill=(16, 185, 129, 24))
+
+    elif "mysql" in slug or "sql" in slug or "database" in slug:
+        # Stacked relational database cylinder silhouettes + B-Tree connector lines
+        c_line = (139, 92, 246, 56)
+        c_fill = (139, 92, 246, 26)
+        cx, cy = int(w * 0.79), int(h * 0.72)
+        rx, ry = 108, 28
+        for idx_c in range(3):
+            yy = cy + idx_c * 52
+            od.rounded_rectangle([cx - rx, yy, cx + rx, yy + 48], radius=12, fill=c_fill, outline=c_line, width=3)
+            od.ellipse([cx - rx, yy - ry // 2, cx + rx, yy + ry // 2], fill=(139, 92, 246, 36), outline=c_line, width=3)
+        f_wm = _load_mono_font(120 if h > w else 92)
+        od.text((24, int(h * 0.79)), "SELECT * SQL", font=f_wm, fill=(139, 92, 246, 24))
+
+    else:
+        # Generic subtle circuit lines
+        for y in (int(h * 0.76), int(h * 0.82)):
+            od.line([(0, y), (int(w * 0.45), y), (int(w * 0.55), y + 40), (w, y + 40)], fill=(34, 211, 238, 30), width=3)
+
+    img.alpha_composite(ov)
 
 
 def _draw_part_badge(img: Image.Image, part_label: str, x: int, y: int, portrait: bool, accent_hex: str = "#FACC15") -> int:
@@ -119,6 +193,8 @@ def _compose_cover_image(
         sd.ellipse([int(width * -0.15), int(height * 0.14), int(width * 1.15), int(height * 0.72)], fill=sc)
         spot = spot.filter(ImageFilter.GaussianBlur(radius=110))
         bg = Image.alpha_composite(bg, spot)
+        # Technology-matched background overlay (Docker containers, Java JVM/{}, Spring nodes, MySQL cylinders!)
+        _draw_tech_overlay(bg, series_slug or subline, track_accent)
 
         draw = ImageDraw.Draw(bg)
         pad_x = 56 if portrait else 52

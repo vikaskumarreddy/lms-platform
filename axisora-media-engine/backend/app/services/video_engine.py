@@ -224,6 +224,60 @@ def render_video_from_script(
         srt_cues: list[tuple[float, float, str]] = []
         cursor_sec = 0.0
 
+        # Step 0 (Workflow Thumbnail): Generate high-CTR platform covers FIRST so we can
+        # attach the matching cover as the opening 0.85s frame inside the MP4 (crucial for Shorts swipe feed!)
+        video.render_stage = "Generating high-CTR thumbnail & covers"
+        video.render_progress_pct = 6.0
+        db.commit()
+        cover_intro_dur = 0.0
+        chosen_cover_key = ""
+        try:
+            covers = generate_cover_suite(db, video, visual_mode=visual_mode, series_slug=series_slug)
+            target_fmt = "reel_cover_9x16" if height >= width else "youtube_thumb_16x9"
+            sel = next((c for c in covers if c.platform_format == target_fmt and c.is_selected), None) or next((c for c in covers if c.platform_format == target_fmt), None)
+            if sel and sel.storage_key and storage.exists(sel.storage_key):
+                chosen_cover_key = sel.storage_key
+                cover_png = storage.get_local_path(sel.storage_key)
+                cover_intro_dur = 0.85
+                intro_wav = work_dir / "intro_cover.wav"
+                subprocess.run(
+                    ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", f"{cover_intro_dur:.2f}", "-c:a", "pcm_s16le", str(intro_wav)],
+                    capture_output=True, check=True, timeout=30,
+                )
+                intro_mp4 = work_dir / "clip_00_cover_intro.mp4"
+                n_intro_frames = max(12, int(round(cover_intro_dur * fps)))
+                # Subtle energetic zoom-in 1.00 -> 1.04 so the opening 0.85s thumbnail feels alive & intentional!
+                vf_intro = (
+                    f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+                    f"zoompan=z='min(1.04,1+0.04*on/{n_intro_frames})':d={n_intro_frames}:s={width}x{height}:fps={fps},"
+                    f"eq=contrast=1.04:saturation=1.06,format=yuv420p"
+                )
+                res_in = subprocess.run(
+                    [
+                        "ffmpeg", "-y", "-loop", "1", "-t", f"{cover_intro_dur:.2f}", "-i", str(cover_png),
+                        "-i", str(intro_wav), "-vf", vf_intro,
+                        "-c:v", "libx264", "-preset", "veryfast", "-b:v", preset["video_bitrate"],
+                        "-maxrate", preset["video_bitrate"], "-bufsize", "6000k",
+                        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+                        "-t", f"{cover_intro_dur:.2f}", "-shortest", str(intro_mp4),
+                    ],
+                    capture_output=True, text=True, timeout=90,
+                )
+                if res_in.returncode == 0 and intro_mp4.exists():
+                    clip_paths.append(intro_mp4)
+                    audio_paths.append(intro_wav)
+                    intro_sfx = generate_sfx("whoosh", work_dir / "sfx_cover_intro.wav")
+                    if intro_sfx:
+                        sfx_events.append((0.02, intro_sfx))
+                    cursor_sec += cover_intro_dur
+                    logger.info("Embedded %.2fs high-CTR cover intro into video #%s (%s)", cover_intro_dur, video.id, target_fmt)
+                else:
+                    logger.warning("Cover intro encode failed (%s); continuing without intro frame", res_in.stderr[-250:])
+                    cover_intro_dur = 0.0
+        except Exception as exc:
+            logger.warning("Pre-render cover generation skipped: %s", exc)
+            cover_intro_dur = 0.0
+
         for idx, scene in enumerate(scenes, start=1):
             video.render_stage = f"Animating scene {idx}/{total_scenes}: {scene.heading}"
             video.render_progress_pct = round(8.0 + ((idx - 1) / total_scenes) * 70.0, 1)
@@ -443,16 +497,21 @@ def render_video_from_script(
             raise RuntimeError(f"FFmpeg final mux failed: {mux_res.stderr[-500:]}")
 
         srt_path = _write_srt(srt_cues, work_dir / "subtitles.srt")
-        thumb_path = work_dir / "thumbnail.png"
-        compose_thumbnail(
-            out_png=thumb_path, width=width, height=height,
-            title=script.title, character_slug=scenes[0].character_slug or "junior-java-dev",
-            expression="shocked", badge_text="AXISORA FORGE",
-        )
+        if chosen_cover_key and storage.exists(chosen_cover_key):
+            thm_key = chosen_cover_key
+            thm_size = storage.get_local_path(chosen_cover_key).stat().st_size
+            thm_hash = hashlib.sha256(storage.get_local_path(chosen_cover_key).read_bytes()).hexdigest()
+        else:
+            thumb_path = work_dir / "thumbnail.png"
+            compose_thumbnail(
+                out_png=thumb_path, width=width, height=height,
+                title=script.title, character_slug=scenes[0].character_slug or "junior-java-dev",
+                expression="shocked", badge_text="AXISORA FORGE",
+            )
+            thm_key, thm_size, thm_hash = storage.put_file(thumb_path, f"videos/{video.id}/thumbnail.png", "image/png")
 
         vid_key, vid_size, vid_hash = storage.put_file(final_mp4, f"videos/{video.id}/{format_preset}.mp4", "video/mp4")
         sub_key, sub_size, sub_hash = storage.put_file(srt_path, f"videos/{video.id}/subtitles.srt", "text/plain; charset=utf-8")
-        thm_key, thm_size, thm_hash = storage.put_file(thumb_path, f"videos/{video.id}/thumbnail.png", "image/png")
         am_key, _, _ = storage.put_file(final_audio, f"videos/{video.id}/audio_master.wav", "audio/wav")
 
         _register_asset(db, script.id, None, "video", vid_key, "video/mp4", vid_size, vid_hash, backend_name, {"preset": format_preset, "version": video.version_number})
@@ -482,14 +541,15 @@ def render_video_from_script(
             meta={"size_bytes": vid_size, "scenes": total_scenes, "anim_fps": anim_fps},
         )
 
-        # Generate separate platform cover suite (3 Reel covers 1080x1920 + 3 YT thumbnails 1280x720)
-        video.render_stage = "Generating Reel covers & YouTube thumbnails"
-        video.render_progress_pct = 90.0
-        db.commit()
-        try:
-            generate_cover_suite(db, video, visual_mode=visual_mode, series_slug=series_slug)
-        except Exception as exc:
-            logger.warning("Cover suite generation skipped: %s", exc)
+        # Cover suite already generated & embedded as 0.85s intro frame; only regenerate if missing
+        if not chosen_cover_key:
+            video.render_stage = "Generating Reel covers & YouTube thumbnails"
+            video.render_progress_pct = 90.0
+            db.commit()
+            try:
+                generate_cover_suite(db, video, visual_mode=visual_mode, series_slug=series_slug)
+            except Exception as exc:
+                logger.warning("Cover suite generation skipped: %s", exc)
 
         # Mandatory Technical + Creative QA (80/100 threshold)
         report = run_quality_checks(db, video, script)
