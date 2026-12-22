@@ -38,6 +38,56 @@ COVER_FORMATS = {
     "youtube_thumb_16x9": {"width": 1280, "height": 720, "label": "YouTube Thumbnail (1280×720)"},
 }
 
+SERIES_COVERS_DIR = Path(__file__).resolve().parent.parent / "assets" / "series_covers"
+SERIES_PILL_COLORS: dict[str, tuple[str, str]] = {
+    "docker-visual": ("#0EA5E9", "#FFFFFF"),
+    "java-basics": ("#F59E0B", "#090D16"),
+    "spring-boot-basics": ("#10B981", "#FFFFFF"),
+    "mysql-basics": ("#8B5CF6", "#FFFFFF"),
+    "office-memes": ("#EA580C", "#FFFFFF"),
+}
+
+
+def _compose_series_poster_9x16(out_path: Path, series_slug: str, part_label: str = "PART 01") -> Optional[Path]:
+    """Use saved pixel-exact 1080x1920 series artwork for Reel/Shorts covers & 0.85s intro frame.
+    For PART 02+, cleanly replaces the centered top PART pill with the current episode number.
+    """
+    src = SERIES_COVERS_DIR / f"{(series_slug or '').lower()}.jpg"
+    if not src.is_file():
+        return None
+    from PIL import ImageOps
+    im = Image.open(src).convert("RGBA")
+    if im.size != (1080, 1920):
+        im = ImageOps.fit(im, (1080, 1920), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+
+    clean_part = (part_label or "").strip().upper()
+    if clean_part and clean_part not in ("PART 01", "PART 1"):
+        fill_hex, txt_hex = SERIES_PILL_COLORS.get((series_slug or "").lower(), ("#FACC15", "#090D16"))
+        draw = ImageDraw.Draw(im)
+        f_p = _load_font(48, bold=True)
+        pb = draw.textbbox((0, 0), clean_part, font=f_p)
+        pw = max(312, (pb[2] - pb[0]) + 86)
+        ph = 86
+        px0 = (1080 - pw) // 2
+        py0 = 232
+        # Soft outer glow covering original PART 01 pill cleanly
+        glow = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        hr = int(fill_hex[1:3], 16)
+        hg = int(fill_hex[3:5], 16)
+        hb = int(fill_hex[5:7], 16)
+        ImageDraw.Draw(glow).rounded_rectangle([px0 - 12, py0 - 12, px0 + pw + 12, py0 + ph + 12], radius=54, fill=(hr, hg, hb, 125))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
+        im.alpha_composite(glow)
+        draw = ImageDraw.Draw(im)
+        draw.rounded_rectangle([px0, py0, px0 + pw, py0 + ph], radius=43, fill=fill_hex, outline="#FFFFFF", width=4)
+        tw = pb[2] - pb[0]
+        th = pb[3] - pb[1]
+        draw.text(((1080 - tw) // 2, py0 + (ph - th) // 2 - 7), clean_part, font=f_p, fill=txt_hex)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    im.convert("RGB").save(out_path, format="PNG", optimize=True)
+    return out_path
+
 
 def _default_headline(video: Video) -> str:
     # Clean default headline (never hardcode generic slogans when video title explains the topic!)
@@ -489,18 +539,24 @@ def generate_cover_suite(
         for ci, c in enumerate(concepts):
             slug = c["name"].lower().replace(" ", "_")
             local_png = work_dir / f"{fmt_key}_{slug}.png"
-            _compose_cover_image(
-                out_path=local_png, width=w, height=h,
-                headline=c["headline"], subline=c["subline"],
-                character_slug=c["char"], secondary_character_slug=c["sec"],
-                background_slug=c["bg"], concept_name=c["name"],
-                headline_position=c["pos"], logo_position="top_right",
-                expression=c["expr"],
-                visual_mode=visual_mode,
-                series_slug=series_slug,
-                preview_snippet=c.get("snippet", ""),
-                part_label=_extract_part_label(video, c["subline"], c["headline"]),
-            )
+            part_lbl = _extract_part_label(video, c["subline"], c["headline"])
+            used_series_poster = False
+            if fmt_key == "reel_cover_9x16" and ci == 0 and series_slug:
+                poster_res = _compose_series_poster_9x16(local_png, series_slug=series_slug, part_label=part_lbl)
+                used_series_poster = poster_res is not None
+            if not used_series_poster:
+                _compose_cover_image(
+                    out_path=local_png, width=w, height=h,
+                    headline=c["headline"], subline=c["subline"],
+                    character_slug=c["char"], secondary_character_slug=c["sec"],
+                    background_slug=c["bg"], concept_name=c["name"],
+                    headline_position=c["pos"], logo_position="top_right",
+                    expression=c["expr"],
+                    visual_mode=visual_mode,
+                    series_slug=series_slug,
+                    preview_snippet=c.get("snippet", ""),
+                    part_label=part_lbl,
+                )
             storage_key = f"videos/{video.id}/covers/v{video.version_number}_{fmt_key}_{slug}.png"
             storage.put_file(local_png, storage_key, "image/png")
             local_png.unlink(missing_ok=True)
