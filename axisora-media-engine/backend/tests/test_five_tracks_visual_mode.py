@@ -103,14 +103,9 @@ def test_five_track_curriculum_completeness():
 
 
 def test_seed_five_tracks_is_idempotent():
-    # Only runs against live app DB if available via fixture or skips cleanly
     from app.core.database import SessionLocal
-    try:
-        with SessionLocal() as db:
-            r1 = seed_five_tracks(db)
-            r2 = seed_five_tracks(db)
-            assert r2["topics_created"] == 0
-            assert r2["tracks_configured"] == 5
-    except Exception:
-        # Allowed when pytest runs without Postgres
-        pass
+    with SessionLocal() as db:
+        seed_five_tracks(db)
+        r2 = seed_five_tracks(db)
+        assert r2["topics_created"] == 0
+        assert r2["tracks_configured"] == 5

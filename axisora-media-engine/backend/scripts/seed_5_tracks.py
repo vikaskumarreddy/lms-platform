@@ -285,11 +285,11 @@ def seed_five_tracks(db: Session) -> dict:
     if not sched:
         db.add(SystemSetting(
             key="daily_track_schedule",
-            value={"timezone": "Asia/Kolkata", "videos_per_day": 5, "tracks": schedule_cfg},
+            value_json={"timezone": "Asia/Kolkata", "videos_per_day": 5, "tracks": schedule_cfg},
             description="Configurable daily 5-track content schedule (Docker, Java, Spring Boot, MySQL, Office Comedy).",
         ))
     else:
-        sched.value = {"timezone": "Asia/Kolkata", "videos_per_day": 5, "tracks": schedule_cfg}
+        sched.value_json = {"timezone": "Asia/Kolkata", "videos_per_day": 5, "tracks": schedule_cfg}
 
     db.commit()
     return {
