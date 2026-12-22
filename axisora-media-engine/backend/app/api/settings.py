@@ -99,7 +99,7 @@ def remove_credential(
 
 @router.put("/{key}")
 def update_setting(key: str, body: dict, db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
-    if key not in ("brand", "automation_schedule", "languages", "video_formats", "notifications"):
+    if key not in ("brand", "automation_schedule", "daily_track_schedule", "languages", "video_formats", "notifications"):
         raise HTTPException(status_code=400, detail="Unsupported setting key")
     s = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not s:

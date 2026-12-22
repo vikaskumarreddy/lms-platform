@@ -148,6 +148,7 @@ export class ShellComponent implements OnInit {
 
   navItems = [
     { path: '/', label: 'Overview', icon: '◈', exact: true },
+    { path: '/tracks', label: '5 Content Tracks', icon: '📅', exact: false },
     { path: '/research', label: 'Research Studio', icon: '◎', exact: false },
     { path: '/content', label: 'Content Studio', icon: '✎', exact: false },
     { path: '/characters', label: 'Characters & Voices', icon: '☺', exact: false },

@@ -50,8 +50,12 @@ import { ToastService } from '../core/toast.service';
     <div *ngIf="tab() === 'topics'">
       <div class="card mb-2">
         <div class="filter-bar">
-          <input [(ngModel)]="search" (keyup.enter)="loadTopics()" placeholder="Search topics..." style="max-width: 280px" />
-          <select [(ngModel)]="filterStatus" (change)="loadTopics()" style="max-width: 180px">
+          <input [(ngModel)]="search" (keyup.enter)="loadTopics()" placeholder="Search topics..." style="max-width: 240px" />
+          <select [(ngModel)]="filterSeriesId" (change)="loadTopics()" style="max-width: 230px">
+            <option value="">All Tracks / Series</option>
+            <option *ngFor="let s of seriesList()" [value]="s.id">{{ s.name }} ({{ s.topics_count || 0 }})</option>
+          </select>
+          <select [(ngModel)]="filterStatus" (change)="loadTopics()" style="max-width: 170px">
             <option value="">All Statuses</option>
             <option value="discovered">Discovered</option>
             <option value="approved">Approved</option>
@@ -151,10 +155,12 @@ export class ResearchComponent implements OnInit {
   topics = signal<any[]>([]);
   sources = signal<any[]>([]);
   categories = signal<any[]>([]);
+  seriesList = signal<any[]>([]);
   running = signal(false);
   showAdd = signal(false);
   search = '';
   filterStatus = '';
+  filterSeriesId = '';
   newTopic: any = { title: '', summary: '', source_url: '', category_id: null };
 
   ngOnInit() {
@@ -164,12 +170,14 @@ export class ResearchComponent implements OnInit {
       this.categories.set(c);
       if (c.length) this.newTopic.category_id = c[0].id;
     });
+    this.http.get<any[]>('/api/categories/series').subscribe((s) => this.seriesList.set(s));
   }
 
   loadTopics() {
-    const params: any = { limit: 80 };
+    const params: any = { limit: 200 };
     if (this.search) params.search = this.search;
     if (this.filterStatus) params.status = this.filterStatus;
+    if (this.filterSeriesId) params.series_id = this.filterSeriesId;
     this.http.get<any[]>('/api/research/topics', { params }).subscribe((r) => this.topics.set(r));
   }
 

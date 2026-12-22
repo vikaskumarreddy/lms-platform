@@ -287,7 +287,13 @@ import { ToastService } from '../core/toast.service';
         <div class="series-item" *ngFor="let s of c.series">
           <div>
             <strong>{{ s.name }}</strong>
-            <div class="text-faint" style="font-size: 12px">{{ s.description }}</div>
+            <div class="btn-row mt-1">
+              <span class="badge" [class.badge-info]="s.visual_mode === 'diagram_only'" [class.badge-violet]="s.visual_mode === 'code_focus'" [class.badge-brand]="s.visual_mode === 'sitcom_cast'">
+                {{ s.visual_mode === 'diagram_only' ? 'DIAGRAM ONLY • NO PERSONS' : (s.visual_mode === 'code_focus' ? 'CODE FOCUS • NO PERSONS' : 'ANIMATED CAST') }}
+              </span>
+              <span class="text-faint mono" style="font-size: 11px">{{ s.topics_count || 0 }} episodes</span>
+            </div>
+            <div class="text-faint mt-1" style="font-size: 12px">{{ s.description }}</div>
             <div class="text-muted mt-1" style="font-size: 11.5px"><em>Template:</em> {{ s.prompt_template }}</div>
           </div>
           <span class="badge badge-info">{{ s.default_language }}</span>

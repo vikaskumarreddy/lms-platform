@@ -1,3 +1,4 @@
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -6,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
-from app.models.content import ContentCategory, Series
+from app.models.content import ContentCategory, Series, Topic
 from app.models.user import User
+from app.services.content_engine import resolve_visual_mode
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 
@@ -66,6 +68,8 @@ def list_categories(db: Session = Depends(get_db), _: User = Depends(get_current
                     "default_characters": s.default_characters,
                     "example_concepts": s.example_concepts,
                     "is_active": s.is_active,
+                    "visual_mode": resolve_visual_mode(s, c),
+                    "topics_count": db.query(Topic).filter(Topic.series_id == s.id).count(),
                 }
                 for s in c.series
             ],
@@ -105,6 +109,8 @@ def list_series(category_id: Optional[int] = None, db: Session = Depends(get_db)
             "default_characters": s.default_characters,
             "example_concepts": s.example_concepts,
             "is_active": s.is_active,
+            "visual_mode": resolve_visual_mode(s),
+            "topics_count": db.query(Topic).filter(Topic.series_id == s.id).count(),
         }
         for s in q.order_by(Series.id).all()
     ]
@@ -126,9 +132,22 @@ def update_series(series_id: int, body: dict, db: Session = Depends(get_db), _: 
     s = db.query(Series).filter(Series.id == series_id).first()
     if not s:
         raise HTTPException(status_code=404, detail="Series not found")
-    for field in ("name", "description", "prompt_template", "tone", "default_duration_sec", "default_language", "default_background_slug", "is_active"):
+    for field in ("name", "description", "prompt_template", "tone", "default_duration_sec", "default_language", "default_background_slug", "default_characters", "is_active"):
         if field in body:
             setattr(s, field, body[field])
+    if "visual_mode" in body and body["visual_mode"] in ("diagram_only", "code_focus", "sitcom_cast"):
+        vm = body["visual_mode"]
+        cleaned = re.sub(r"\[VISUAL_MODE:[a-z_]+\]\s*", "", s.prompt_template or "", flags=re.IGNORECASE).strip()
+        s.prompt_template = f"[VISUAL_MODE:{vm}] {cleaned}".strip()
     db.commit()
     db.refresh(s)
-    return {"id": s.id, "name": s.name, "prompt_template": s.prompt_template, "is_active": s.is_active}
+    return {
+        "id": s.id,
+        "slug": s.slug,
+        "name": s.name,
+        "prompt_template": s.prompt_template,
+        "visual_mode": resolve_visual_mode(s),
+        "default_language": s.default_language,
+        "default_duration_sec": s.default_duration_sec,
+        "is_active": s.is_active,
+    }

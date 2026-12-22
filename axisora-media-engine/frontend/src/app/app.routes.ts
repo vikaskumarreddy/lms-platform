@@ -4,6 +4,7 @@ import { ShellComponent } from './layout/shell.component';
 import { LoginComponent } from './pages/login.component';
 import { DashboardComponent } from './pages/dashboard.component';
 import { ResearchComponent } from './pages/research.component';
+import { TracksComponent } from './pages/tracks.component';
 import { ContentComponent } from './pages/content.component';
 import { CharactersComponent } from './pages/characters.component';
 import { FilmmakerComponent } from './pages/filmmaker.component';
@@ -23,6 +24,7 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: '', component: DashboardComponent },
+      { path: 'tracks', component: TracksComponent },
       { path: 'research', component: ResearchComponent },
       { path: 'content', component: ContentComponent },
       { path: 'characters', component: CharactersComponent },

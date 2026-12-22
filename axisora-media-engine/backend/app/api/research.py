@@ -70,12 +70,21 @@ def _serialize_topic(t: Topic) -> dict:
     }
 
 
+class TopicUpdate(BaseModel):
+    title: Optional[str] = None
+    summary: Optional[str] = None
+    key_facts: Optional[list[str]] = None
+    status: Optional[str] = None
+    series_id: Optional[int] = None
+
+
 @router.get("/topics")
 def list_topics(
     status: Optional[str] = None,
     category_id: Optional[int] = None,
+    series_id: Optional[int] = None,
     search: Optional[str] = None,
-    limit: int = Query(50, le=200),
+    limit: int = Query(100, le=300),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
@@ -84,10 +93,42 @@ def list_topics(
         q = q.filter(Topic.status == status)
     if category_id:
         q = q.filter(Topic.category_id == category_id)
+    if series_id:
+        q = q.filter(Topic.series_id == series_id)
     if search:
         q = q.filter(Topic.title.ilike(f"%{search}%"))
-    rows = q.order_by(Topic.score_total.desc(), Topic.created_at.desc()).limit(limit).all()
+    if series_id:
+        rows = q.order_by(Topic.title.asc(), Topic.id.asc()).limit(limit).all()
+    else:
+        rows = q.order_by(Topic.score_total.desc(), Topic.created_at.desc()).limit(limit).all()
     return [_serialize_topic(t) for t in rows]
+
+
+@router.patch("/topics/{topic_id}")
+def update_topic(
+    topic_id: int,
+    body: TopicUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "editor")),
+):
+    t = db.query(Topic).filter(Topic.id == topic_id).first()
+    if not t:
+        raise HTTPException(status_code=404, detail="Topic not found")
+    if body.title is not None and body.title.strip():
+        t.title = body.title.strip()[:300]
+    if body.summary is not None:
+        t.summary = body.summary.strip()
+    if body.key_facts is not None:
+        t.key_facts = body.key_facts
+    if body.status is not None:
+        if body.status not in ("discovered", "approved", "rejected", "scripted", "published", "duplicate"):
+            raise HTTPException(status_code=400, detail="Invalid topic status")
+        t.status = body.status
+    if body.series_id is not None:
+        t.series_id = body.series_id
+    db.commit()
+    db.refresh(t)
+    return _serialize_topic(t)
 
 
 @router.post("/topics", status_code=201)
