@@ -164,7 +164,18 @@ def run_quality_checks(db: Session, video: Video, script: Optional[Script] = Non
         script.story_validation = sv
         db.commit()
         s_pts = round((sv["score"] / 100.0) * 15.0, 1)
-        add("story_continuity", "story", sv["score"] >= 75.0, 15, f"Story score {sv['score']}/100 ({len(sv['warnings'])} warn, {len(sv['issues'])} issues)", earned=s_pts)
+        is_offline_tpl = (script.ai_provider_used or "") == "template_offline"
+        if is_offline_tpl:
+            s_pts = min(s_pts, 5.0)
+        add(
+            "story_continuity",
+            "story",
+            (sv["score"] >= 75.0) and (not is_offline_tpl),
+            15,
+            ("OFFLINE FALLBACK TEMPLATE — click Re-Script & Re-Render for real AI content! " if is_offline_tpl else "")
+            + f"Story score {sv['score']}/100 ({len(sv['warnings'])} warn, {len(sv['issues'])} issues)",
+            earned=s_pts,
+        )
     else:
         add("story_continuity", "story", False, 15, "No script linked")
 

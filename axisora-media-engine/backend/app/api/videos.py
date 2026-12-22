@@ -70,6 +70,7 @@ def _serialize_video(v: Video, include_qa: bool = False) -> dict:
         "approved_by": v.approved_by,
         "error_message": v.error_message,
         "render_cost_inr": v.render_cost_inr,
+        "script_provider": (v.script.ai_provider_used if getattr(v, "script", None) else ""),
         "metadata_pack": v.metadata_pack,
         "video_url": f"/api/media/stream/{v.video_storage_key}" if v.video_storage_key else None,
         "thumbnail_url": f"/api/media/stream/{v.thumbnail_storage_key}" if v.thumbnail_storage_key else None,
@@ -447,6 +448,97 @@ def request_changes(
     db.commit()
     db.refresh(v)
     return _serialize_video(v, include_qa=True)
+
+
+@router.post("/{video_id}/rescript-and-rerender", status_code=202)
+def rescript_and_rerender_video(
+    video_id: int,
+    body: ApprovalDecisionReq = ApprovalDecisionReq(),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin", "editor")),
+):
+    """Take reviewer feedback notes, regenerate a brand-new AI script incorporating the feedback,
+    link it to this Video, invalidate prior approval, and immediately queue a full re-render!
+    """
+    from app.models.content import Topic
+    from app.services.content_engine import generate_script_from_topic
+
+    v = db.query(Video).filter(Video.id == video_id).first()
+    if not v:
+        raise HTTPException(status_code=404, detail="Video not found")
+    old_script = db.query(Script).filter(Script.id == v.script_id).first() if v.script_id else None
+    if not old_script or not old_script.topic_id:
+        raise HTTPException(status_code=400, detail="Video has no linked topic to re-script from. Edit script in Content Studio instead.")
+    topic = db.query(Topic).filter(Topic.id == old_script.topic_id).first()
+    if not topic:
+        raise HTTPException(status_code=404, detail="Linked topic not found.")
+
+    feedback = (body.notes or "").strip() or "Make the technical explanation deeper, concrete, and accurate with real code/examples. No generic filler."
+    new_script = generate_script_from_topic(
+        db=db,
+        topic=topic,
+        series_id=old_script.series_id,
+        language=old_script.language,
+        target_duration_sec=old_script.target_duration_sec,
+        created_by=user.email,
+        user_feedback=feedback,
+    )
+    if new_script.ai_provider_used == "template_offline":
+        raise HTTPException(
+            status_code=503,
+            detail="Live AI provider hit a temporary quota/rate limit and fell back to offline template. Please retry in a moment.",
+        )
+
+    invalidate_video_approval(db, v, reason=f"Re-scripted from reviewer feedback: {feedback[:120]}")
+    db.query(VideoApproval).filter(VideoApproval.video_id == v.id, VideoApproval.is_active.is_(True)).update({"is_active": False})
+    db.add(VideoApproval(
+        video_id=v.id,
+        version_number=v.version_number,
+        video_version_hash=v.video_version_hash,
+        metadata_hash=v.metadata_hash,
+        decision="changes_requested",
+        notes=f"[Auto Re-Script → S#{new_script.id}] {feedback}",
+        decided_by=user.email,
+        is_active=True,
+    ))
+
+    v.script_id = new_script.id
+    v.title = new_script.title
+    v.metadata_pack = new_script.metadata_pack or {}
+    v.version_number = (v.version_number or 1) + 1
+    v.status = "Generating"
+    v.approval_status = "Pending Review"
+    v.error_message = ""
+    v.render_progress_pct = 2.0
+    v.render_stage = "Re-queued with fresh AI script"
+    db.commit()
+    db.refresh(v)
+
+    exec_rec = WorkflowExecution(
+        workflow_name="feedback_rescript_rerender",
+        trigger_source="reviewer_feedback",
+        status="queued",
+        input_payload={"video_id": v.id, "script_id": new_script.id, "feedback": feedback[:240]},
+    )
+    db.add(exec_rec)
+    db.commit()
+    db.refresh(exec_rec)
+
+    try:
+        q = get_queue("render")
+        job = q.enqueue(job_render_video, v.id, new_script.id, v.format_preset, exec_rec.id, True, job_timeout=900)
+        exec_rec.rq_job_id = job.id
+        db.commit()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Script regenerated (#{new_script.id}), but queue failed: {exc}")
+
+    return {
+        "video_id": v.id,
+        "new_script_id": new_script.id,
+        "ai_provider_used": new_script.ai_provider_used,
+        "status": "Generating",
+        "version_number": v.version_number,
+    }
 
 
 @router.post("/{video_id}/archive")

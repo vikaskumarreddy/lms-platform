@@ -76,6 +76,9 @@ import { ToastService } from '../core/toast.service';
           <div class="alert-box warn" *ngIf="v.approval_status === 'Invalidated'">
             <strong>Approval Invalidated:</strong> The video or its metadata changed after prior approval. Review and explicitly re-approve before publishing.
           </div>
+          <div class="alert-box warn" *ngIf="v.script_provider === 'template_offline'">
+            <strong>Generic Offline Script Detected:</strong> The live AI provider hit a temporary rate limit when generating this script. Type your notes below and click <strong>"Re-Script &amp; Re-Render"</strong> to regenerate with real AI content!
+          </div>
           <div class="alert-box danger" *ngIf="v.error_message">{{ v.error_message }}</div>
 
           <div class="preview-grid">
@@ -90,11 +93,17 @@ import { ToastService } from '../core/toast.service';
               <div class="approval-panel">
                 <div class="card-title mb-1">Approval-First Review</div>
                 <div class="text-faint mb-2" style="font-size:12px">Publishing stays locked until an explicit approval matches this exact version hash.</div>
-                <textarea [(ngModel)]="reviewNotes" placeholder="Optional reviewer note (reason for approval, rejection, or changes requested)..."></textarea>
-                <div class="btn-row mt-2">
+                <textarea [(ngModel)]="reviewNotes" placeholder="Tell the AI what to improve (e.g., Show real plain Java vs @SpringBootApplication code, explain embedded Tomcat & auto-config clearly in Telugu-English)..."></textarea>
+                <div class="btn-row mt-2" style="flex-wrap:wrap">
                   <button class="btn btn-success btn-sm" [disabled]="!v.qa_passed" (click)="decide(v.id, 'approve')">✓ Approve v{{ v.version_number }}</button>
-                  <button class="btn btn-sm" (click)="decide(v.id, 'request-changes')">↻ Request Changes</button>
+                  <button class="btn btn-primary btn-sm" [disabled]="rescripting()" (click)="rescriptAndRerender(v.id)">
+                    {{ rescripting() ? 'Re-scripting...' : '↻ Re-Script & Re-Render' }}
+                  </button>
+                  <button class="btn btn-sm" (click)="decide(v.id, 'request-changes')">Note Only</button>
                   <button class="btn btn-danger btn-sm" (click)="decide(v.id, 'reject')">✕ Reject</button>
+                </div>
+                <div class="text-faint mono mt-2" style="font-size:10.5px" *ngIf="v.script_provider">
+                  Script AI: <strong [style.color]="v.script_provider === 'template_offline' ? 'var(--red)' : 'var(--green)'">{{ v.script_provider }}</strong>
                 </div>
                 <div class="text-faint mono mt-2" style="font-size:10.5px" *ngIf="v.video_version_hash">
                   Hash: {{ v.video_version_hash.slice(0, 14) }}… · Meta: {{ (v.metadata_hash || '').slice(0, 10) }}…
@@ -243,6 +252,7 @@ export class VideosComponent implements OnInit, OnDestroy {
 
   videos = signal<any[]>([]);
   selected = signal<any | null>(null);
+  rescripting = signal(false);
   reviewNotes = '';
   private timer: any;
 
@@ -276,6 +286,23 @@ export class VideosComponent implements OnInit, OnDestroy {
     this.http.post<any>(`/api/videos/${id}/qa`, {}).subscribe((res) => {
       this.toast.show(`QA: ${res.overall_score}/100 (Tech ${res.technical_qa_score} · Creative ${res.creative_qa_score})`, res.passed ? 'success' : 'warning');
       this.loadVideos();
+    });
+  }
+
+  rescriptAndRerender(id: number) {
+    this.rescripting.set(true);
+    this.toast.show('Rewriting script with AI using your feedback & queuing re-render...', 'info');
+    this.http.post<any>(`/api/videos/${id}/rescript-and-rerender`, { notes: this.reviewNotes }).subscribe({
+      next: (res) => {
+        this.rescripting.set(false);
+        this.reviewNotes = '';
+        this.toast.show(`Fresh AI script #${res.new_script_id} (${res.ai_provider_used}) queued for render v${res.version_number}!`, 'success');
+        this.loadVideos();
+      },
+      error: (err) => {
+        this.rescripting.set(false);
+        this.toast.show(err?.error?.detail || 'Re-script failed', 'error');
+      }
     });
   }
 

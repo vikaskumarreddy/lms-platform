@@ -801,6 +801,7 @@ def generate_script_from_topic(
     target_duration_sec: Optional[int] = None,
     preferred_provider: str = "auto",
     created_by: str = "content_engine",
+    user_feedback: str = "",
 ) -> Script:
     category = db.query(ContentCategory).filter(ContentCategory.id == topic.category_id).first() if topic.category_id else None
     series = None
@@ -821,6 +822,13 @@ def generate_script_from_topic(
 
     active_sys_prompt = DIAGRAM_CODE_SYSTEM_PROMPT if visual_mode in ("diagram_only", "code_focus") else SYSTEM_PROMPT
     prompt = _build_prompt(topic, category, series, lang, dur, characters, visual_mode=visual_mode)
+    if user_feedback and user_feedback.strip():
+        prompt = (
+            f"IMPORTANT REVIEWER FEEDBACK (MUST FIX EVERYTHING BELOW!):\n{user_feedback.strip()}\n"
+            "Do NOT use generic filler phrases like 'Define clearly', 'Execute safely', or 'Clean visual design'. "
+            "Include REAL, concrete, accurate code, annotations, commands, and specific real-world explanation!\n\n"
+            + prompt
+        )
     parsed, ai_res = generate_structured_json(
         db=db,
         prompt=prompt,
