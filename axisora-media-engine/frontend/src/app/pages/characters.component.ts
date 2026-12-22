@@ -29,15 +29,54 @@ import { ToastService } from '../core/toast.service';
     </div>
 
     <div class="char-grid" *ngIf="tab() === 'characters'">
+      <div class="card char-card" style="grid-column: 1 / -1; text-align:left">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Add Your AI Face &amp; Custom Voice Character</div>
+            <div class="card-subtitle">Upload a front-facing photo (free automatic background cutout) to reuse your face across videos. For your own voice, paste a consented ElevenLabs Voice ID (true voice cloning requires ElevenLabs paid Voice Lab).</div>
+          </div>
+          <button class="btn btn-primary btn-sm" (click)="showNewChar.set(!showNewChar())">+ Add My Character</button>
+        </div>
+        <div class="grid grid-3" *ngIf="showNewChar()">
+          <div class="field"><label>Character Name</label><input [(ngModel)]="newChar.name" placeholder="e.g., Vikas (Founder)" /></div>
+          <div class="field"><label>Slug (lowercase)</label><input [(ngModel)]="newChar.slug" placeholder="founder-vikas" /></div>
+          <div class="field"><label>Personality</label><input [(ngModel)]="newChar.personality" placeholder="sharp, friendly, calm mentor" /></div>
+          <div class="btn-row">
+            <button class="btn btn-success btn-sm" (click)="createCustomChar()">Create Character</button>
+            <button class="btn btn-sm" (click)="showNewChar.set(false)">Cancel</button>
+          </div>
+        </div>
+      </div>
+
       <div class="card char-card" *ngFor="let c of characters()">
         <div class="char-stage">
-          <img [src]="'/api/characters/' + c.slug + '/svg?expression=' + previewExpr + '&size=220'" [alt]="c.name" />
+          <img [src]="c.has_3d_asset ? ('/api/characters/' + c.slug + '/svg?expression=' + previewExpr + '&size=220') : ('/api/characters/' + c.slug + '/svg?expression=' + previewExpr + '&size=220')" [alt]="c.name" />
         </div>
         <h3>{{ c.name }}</h3>
         <p class="text-muted" style="font-size: 12.5px; margin: 4px 0">{{ c.description }}</p>
         <div class="btn-row mt-1">
           <span class="badge badge-brand mono">{{ c.slug }}</span>
           <span class="badge badge-info">{{ c.voice_name || 'Default voice' }}</span>
+          <span class="badge badge-success" *ngIf="c.has_3d_asset">Photo / 3D Ready</span>
+        </div>
+        <div class="btn-row mt-2" style="flex-wrap:wrap">
+          <label class="btn btn-sm" style="cursor:pointer">
+            📷 Upload Face Photo
+            <input type="file" accept="image/*" hidden (change)="uploadCharPhoto(c, $event)" />
+          </label>
+          <button class="btn btn-sm" (click)="openVoiceBind(c)">🎙 Link My Voice</button>
+        </div>
+        <div class="card mt-2" style="padding:10px; text-align:left" *ngIf="bindingCharId() === c.id">
+          <div class="field"><label>ElevenLabs Cloned Voice ID</label><input [(ngModel)]="voiceBind.elevenlabs_voice_id" placeholder="e.g., pNInz6obpgDQGcFmaJgB" /></div>
+          <div class="field mt-1"><label>Display Name</label><input [(ngModel)]="voiceBind.voice_name" placeholder="My Voice (Consented)" /></div>
+          <label style="display:flex;gap:6px;align-items:center;font-size:11.5px;margin:8px 0">
+            <input type="checkbox" [(ngModel)]="voiceBind.consent_confirmed" />
+            I confirm I own / have explicit consent to use this voice.
+          </label>
+          <div class="btn-row">
+            <button class="btn btn-primary btn-sm" (click)="saveVoiceBind(c)">Save Voice</button>
+            <button class="btn btn-sm" (click)="bindingCharId.set(null)">Cancel</button>
+          </div>
         </div>
       </div>
     </div>
@@ -138,6 +177,10 @@ export class CharactersComponent implements OnInit {
   synthesizing = signal(false);
   previewUrl = signal<string | null>(null);
   previewMeta = signal('');
+  showNewChar = signal(false);
+  newChar: any = { name: '', slug: '', personality: 'friendly, sharp, relatable' };
+  bindingCharId = signal<number | null>(null);
+  voiceBind: any = { elevenlabs_voice_id: '', voice_name: '', consent_confirmed: false, language: 'en-IN' };
 
   ngOnInit() {
     this.http.get<any[]>('/api/characters').subscribe((r) => this.characters.set(r));
@@ -145,6 +188,50 @@ export class CharactersComponent implements OnInit {
     this.http.get<any[]>('/api/voices').subscribe((r) => {
       this.voices.set(r);
       if (r.length) this.previewVoiceId = r[0].id;
+    });
+  }
+
+  createCustomChar() {
+    if (!this.newChar.name.trim() || !this.newChar.slug.trim()) return;
+    this.http.post<any>('/api/characters', this.newChar).subscribe({
+      next: () => {
+        this.toast.show('Custom character created! Now upload your face photo & link your voice.', 'success');
+        this.showNewChar.set(false);
+        this.newChar = { name: '', slug: '', personality: 'friendly, sharp, relatable' };
+        this.http.get<any[]>('/api/characters').subscribe((r) => this.characters.set(r));
+      },
+      error: (err) => this.toast.show(err?.error?.detail || 'Create failed', 'error'),
+    });
+  }
+
+  uploadCharPhoto(c: any, event: Event) {
+    const f = (event.target as HTMLInputElement).files?.[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append('file', f);
+    this.http.post<any>(`/api/characters/${c.slug}/upload-asset?expression=default&auto_cutout=true`, fd).subscribe({
+      next: () => {
+        this.toast.show(`Uploaded photo & auto-cutout for ${c.name}!`, 'success');
+        this.http.get<any[]>('/api/characters').subscribe((r) => this.characters.set(r));
+      },
+      error: (err) => this.toast.show(err?.error?.detail || 'Photo upload failed', 'error'),
+    });
+  }
+
+  openVoiceBind(c: any) {
+    this.bindingCharId.set(c.id);
+    this.voiceBind = { elevenlabs_voice_id: '', voice_name: `${c.name} (My Voice)`, consent_confirmed: false, language: 'en-IN' };
+  }
+
+  saveVoiceBind(c: any) {
+    this.http.post<any>(`/api/characters/${c.id}/bind-custom-voice`, this.voiceBind).subscribe({
+      next: () => {
+        this.toast.show(`Linked custom ElevenLabs voice to ${c.name}!`, 'success');
+        this.bindingCharId.set(null);
+        this.http.get<any[]>('/api/characters').subscribe((r) => this.characters.set(r));
+        this.http.get<any[]>('/api/voices').subscribe((r) => this.voices.set(r));
+      },
+      error: (err) => this.toast.show(err?.error?.detail || 'Voice binding failed', 'error'),
     });
   }
 

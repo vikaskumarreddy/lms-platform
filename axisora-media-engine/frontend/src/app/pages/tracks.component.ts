@@ -16,6 +16,9 @@ import { ToastService } from '../core/toast.service';
         <p class="page-desc">Configure daily IST slots, visual mode (No Persons Diagram / Code Focus / Animated Cast), language, and edit your D01–D14 episode roadmap.</p>
       </div>
       <div class="btn-row">
+        <button class="btn btn-cyan" (click)="runBatchRender()" [disabled]="batching()">
+          {{ batching() ? 'Queuing 5 Videos...' : '⚡ Render 1 Batch (All 5 Tracks)' }}
+        </button>
         <button class="btn" (click)="showAdd.set(!showAdd())">+ Add Episode</button>
         <button class="btn btn-primary" (click)="saveSchedule()" [disabled]="savingSched()">
           {{ savingSched() ? 'Saving...' : '💾 Save Daily Schedule' }}
@@ -196,6 +199,7 @@ export class TracksComponent implements OnInit {
   selectedSlug = signal<string>('');
   activeTrack = signal<any | null>(null);
   savingSched = signal(false);
+  batching = signal(false);
   showAdd = signal(false);
   search = '';
   editingId = signal<number | null>(null);
@@ -347,6 +351,23 @@ export class TracksComponent implements OnInit {
         this.loadData();
       },
       error: (err) => this.toast.show(err?.error?.detail || 'Add failed', 'error'),
+    });
+  }
+
+  runBatchRender() {
+    if (!confirm('Generate scripts and queue 1 video from EACH of the 5 active tracks (Docker, Java, Spring Boot, MySQL, Office Comedy)?')) return;
+    this.batching.set(true);
+    this.toast.show('Generating scripts & queuing 5-track batch render...', 'info');
+    this.http.post<any>('/api/videos/batch-render-tracks?format_preset=reels_9x16&include_bgm=true', {}).subscribe({
+      next: (res) => {
+        this.batching.set(false);
+        this.toast.show(`Queued ${res.queued_count} videos across all 5 tracks! Opening Video Studio...`, 'success');
+        this.router.navigate(['/videos']);
+      },
+      error: (err) => {
+        this.batching.set(false);
+        this.toast.show(err?.error?.detail || 'Batch render failed', 'error');
+      },
     });
   }
 

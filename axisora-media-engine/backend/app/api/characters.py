@@ -46,6 +46,98 @@ def list_characters(db: Session = Depends(get_db), _: User = Depends(get_current
     ]
 
 
+class CharacterCreate(BaseModel):
+    slug: str
+    name: str
+    description: str = ""
+    personality: str = "friendly, sharp, relatable"
+    voice_profile_id: int | None = None
+
+
+class CustomVoiceBind(BaseModel):
+    voice_name: str
+    elevenlabs_voice_id: str
+    consent_confirmed: bool = False
+    language: str = "en-IN"
+
+
+@router.post("", status_code=201)
+def create_character(
+    body: CharacterCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "editor")),
+):
+    """Create a custom reusable character (e.g., Founder / Personal AI Avatar)."""
+    import re as _re
+    safe_slug = _re.sub(r"[^a-z0-9-]+", "-", body.slug.lower().strip()).strip("-")[:60]
+    if not safe_slug:
+        raise HTTPException(status_code=400, detail="Valid character slug is required")
+    if db.query(Character).filter(Character.slug == safe_slug).first():
+        raise HTTPException(status_code=400, detail=f"Character '{safe_slug}' already exists")
+    c = Character(
+        slug=safe_slug,
+        name=body.name.strip()[:120],
+        description=body.description.strip(),
+        personality=body.personality.strip(),
+        appearance={"theme": "custom", "kind": "human"},
+        expressions=["neutral", "happy", "shocked", "angry", "thinking", "proud"],
+        animation_presets=["zoom_in", "slide_up", "bounce_in", "fade_in"],
+        voice_profile_id=body.voice_profile_id,
+        asset_version="v1-custom",
+        is_active=True,
+    )
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return {"id": c.id, "slug": c.slug, "name": c.name, "voice_profile_id": c.voice_profile_id}
+
+
+@router.post("/{character_id}/bind-custom-voice")
+def bind_custom_voice_profile(
+    character_id: int,
+    body: CustomVoiceBind,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "editor")),
+):
+    """Bind an authorized ElevenLabs cloned voice ID to a character (requires explicit consent)."""
+    from app.models.content import VoiceProfile
+    if not body.consent_confirmed:
+        raise HTTPException(status_code=400, detail="Explicit voice-owner consent checkbox is required.")
+    vid = body.elevenlabs_voice_id.strip()
+    if len(vid) < 8:
+        raise HTTPException(status_code=400, detail="Provide a valid ElevenLabs Voice ID from your ElevenLabs Voice Lab.")
+    c = db.query(Character).filter(Character.id == character_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Character not found")
+    slug = f"custom-{c.slug}-voice"
+    vp = db.query(VoiceProfile).filter(VoiceProfile.slug == slug).first()
+    if not vp:
+        vp = VoiceProfile(
+            slug=slug,
+            name=body.voice_name.strip() or f"{c.name} (My Cloned Voice)",
+            provider="elevenlabs",
+            voice_id=vid,
+            language=body.language,
+            gender="custom",
+            speaking_rate="+0%",
+            pitch="+0Hz",
+            style_notes="User-authorized custom cloned voice via ElevenLabs.",
+            consent_verified=True,
+            is_active=True,
+        )
+        db.add(vp)
+        db.flush()
+    else:
+        vp.voice_id = vid
+        vp.name = body.voice_name.strip() or vp.name
+        vp.provider = "elevenlabs"
+        vp.consent_verified = True
+        vp.is_active = True
+    c.voice_profile_id = vp.id
+    db.commit()
+    return {"character_slug": c.slug, "voice_profile_id": vp.id, "voice_name": vp.name, "provider": "elevenlabs"}
+
+
 @router.patch("/{character_id}")
 def update_character(
     character_id: int,

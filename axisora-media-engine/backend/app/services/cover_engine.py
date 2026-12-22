@@ -7,6 +7,7 @@ Generates 3 distinct concepts for BOTH:
 Saved as standalone `video_covers` deliverables linked to the exact video version.
 """
 import logging
+import re
 import textwrap
 from pathlib import Path
 from typing import Optional
@@ -45,6 +46,38 @@ def _default_headline(video: Video) -> str:
     return " ".join(words).upper()
 
 
+def _extract_part_label(video: Optional[Video], subline: str = "", headline: str = "") -> str:
+    """Return high-CTR badge like 'PART 01' from metadata_pack, video title, or headline."""
+    if video:
+        mp = video.metadata_pack or {}
+        if mp.get("part_number"):
+            return f"PART {int(mp['part_number']):02d}"
+    for txt in ((video.title if video else ""), subline, headline):
+        m = re.search(r"\b(?:D|DAY|EP|PART)\s*0*(\d{1,3})\b", txt or "", flags=re.IGNORECASE)
+        if m:
+            return f"PART {int(m.group(1)):02d}"
+    return ""
+
+
+def _draw_part_badge(img: Image.Image, part_label: str, x: int, y: int, portrait: bool, accent_hex: str = "#FACC15") -> int:
+    if not part_label:
+        return 0
+    draw = ImageDraw.Draw(img)
+    f_p = _load_font(34 if portrait else 26, bold=True)
+    pb = draw.textbbox((0, 0), part_label, font=f_p)
+    pw = (pb[2] - pb[0]) + 44
+    ph = 60 if portrait else 48
+    # Soft outer neon glow behind Part badge
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).rounded_rectangle([x - 6, y - 6, x + pw + 6, y + ph + 6], radius=22, fill=(250, 204, 21, 95))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=12))
+    img.alpha_composite(glow)
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle([x, y, x + pw, y + ph], radius=16, fill=accent_hex, outline="#FFFFFF", width=3)
+    draw.text((x + 22, y + (10 if portrait else 8)), part_label, font=f_p, fill="#090D16")
+    return pw
+
+
 def _compose_cover_image(
     out_path: Path,
     width: int,
@@ -62,55 +95,87 @@ def _compose_cover_image(
     visual_mode: str = "sitcom_cast",
     series_slug: str = "",
     preview_snippet: str = "",
+    part_label: str = "",
 ) -> Path:
     portrait = height > width
     out_path.parent.mkdir(parents=True, exist_ok=True)
     no_person_mode = visual_mode in ("diagram_only", "code_focus")
+    effective_part = part_label or _extract_part_label(None, subline, headline)
 
     if no_person_mode:
         track_accent, track_badge = TRACK_ACCENTS.get((series_slug or "").lower(), ("#22D3EE", "AXISORA TECH"))
         bg = _make_tech_grid_backdrop(width, height, accent_hex=track_accent, bg_slug=background_slug)
+        # Dramatic spotlight glow behind central visual & headline for high CTR!
+        spot = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(spot)
+        if track_accent == "#0EA5E9":
+            sc = (14, 165, 233, 82)
+        elif track_accent == "#F59E0B":
+            sc = (245, 158, 11, 82)
+        elif track_accent == "#10B981":
+            sc = (16, 185, 129, 82)
+        else:
+            sc = (139, 92, 246, 85)
+        sd.ellipse([int(width * -0.15), int(height * 0.14), int(width * 1.15), int(height * 0.72)], fill=sc)
+        spot = spot.filter(ImageFilter.GaussianBlur(radius=110))
+        bg = Image.alpha_composite(bg, spot)
+
         draw = ImageDraw.Draw(bg)
         pad_x = 56 if portrait else 52
-        # Track pill
-        pill_txt = (subline or track_badge).upper()
-        f_sub = _load_font(30 if portrait else 24, bold=True)
+        top_row_y = 148 if portrait else 44
+        # High-CTR Series eyebrow pill
+        pill_txt = re.sub(r"\s*[•-]\s*D\d+\b", "", (subline or track_badge), flags=re.IGNORECASE).strip().upper()
+        f_sub = _load_font(30 if portrait else 23, bold=True)
         sb = draw.textbbox((0, 0), pill_txt, font=f_sub)
-        draw.rounded_rectangle([pad_x, 86 if portrait else 48, pad_x + (sb[2] - sb[0]) + 42, (86 if portrait else 48) + 56], radius=28, fill=track_accent)
-        draw.text((pad_x + 21, (86 if portrait else 48) + 11), pill_txt, font=f_sub, fill="#090D16")
-        # Big crisp headline
-        f_size = 76 if portrait else 56
+        pill_w = (sb[2] - sb[0]) + 42
+        pill_h = 60 if portrait else 48
+        draw.rounded_rectangle([pad_x, top_row_y, pad_x + pill_w, top_row_y + pill_h], radius=16, fill=track_accent, outline="#FFFFFF", width=2)
+        draw.text((pad_x + 21, top_row_y + (12 if portrait else 10)), pill_txt, font=f_sub, fill="#090D16")
+
+        # Bold glowing PART 01 badge right next to track pill!
+        if effective_part:
+            _draw_part_badge(bg, effective_part, pad_x + pill_w + 18, top_row_y, portrait=portrait, accent_hex="#FACC15")
+            draw = ImageDraw.Draw(bg)
+
+        # HUGE crisp stroked headline (maximum mobile & Shorts-grid readability!)
+        clean_head = re.sub(r"^D\d{1,3}\s*[—–-]\s*", "", headline.strip()).upper()
+        f_size = 86 if portrait else 62
         f_head = _load_font(f_size, bold=True)
-        lines = textwrap.wrap(headline.upper().strip(), width=18 if portrait else 28)[:3]
-        hy_txt = 178 if portrait else 128
+        lines = textwrap.wrap(clean_head, width=15 if portrait else 26)[:3]
+        hy_txt = 242 if portrait else 118
         for li, ln in enumerate(lines):
             col = "#FACC15" if li == len(lines) - 1 else "#FFFFFF"
-            draw.text((pad_x + 5, hy_txt + 5), ln, font=f_head, fill=(0, 0, 0, 220))
-            draw.text((pad_x, hy_txt), ln, font=f_head, fill=col)
+            draw.text((pad_x + 6, hy_txt + 6), ln, font=f_head, fill=(0, 0, 0, 235))
+            draw.text((pad_x, hy_txt), ln, font=f_head, fill=col, stroke_width=4, stroke_fill=(6, 10, 18, 255))
             hy_txt += int(f_size * 1.12)
+
         # Sleek diagram or code visual card with ZERO cartoon characters!
         _draw_full_center_visual_panel(
             img=bg, width=width, height=height, pad=pad_x, portrait=portrait,
             code_snippet=preview_snippet or "Input -> Concept -> Mastery\n+ Zero Fluff Visual Learning",
             visual_type="diagram" if visual_mode == "diagram_only" else "code",
-            heading=headline, prog=0.45, accent_hex=track_accent, track_label=track_badge,
-            banner_bottom=hy_txt + 20, is_cover=True,
+            heading=clean_head, prog=0.45, accent_hex=track_accent, track_label=track_badge,
+            banner_bottom=hy_txt + 22, is_cover=True,
         )
-        # Clean bottom brand footer on vertical Reel covers
+        # Clean bottom brand strip on vertical Reel covers
         if portrait:
             draw = ImageDraw.Draw(bg)
+            draw.rounded_rectangle([pad_x, height - 150, width - pad_x, height - 74], radius=38, fill=(8, 12, 24, 210), outline=track_accent, width=2)
             f_ft = _load_font(28, bold=True)
-            ft = "LEARN. BUILD. LAUGH. GROW.  •  @AXISORAFORGE"
+            ft = "SAVE FOR LATER  •  @AXISORAFORGE"
             ftb = draw.textbbox((0, 0), ft, font=f_ft)
-            draw.text(((width - (ftb[2] - ftb[0])) // 2, height - 108), ft, font=f_ft, fill="#94A3B8")
-        # Small brand logo badge
+            draw.text(((width - (ftb[2] - ftb[0])) // 2, height - 129), ft, font=f_ft, fill="#F8FAFC")
+        # Crisp small brand logo badge
         logo_sz = 76 if portrait else 58
         logo = _load_logo(logo_sz)
         if logo:
-            lx, ly = width - logo_sz - 48, 48
+            lx, ly = width - logo_sz - 48, (48 if portrait else 40)
             draw = ImageDraw.Draw(bg)
-            draw.rounded_rectangle([lx - 8, ly - 8, lx + logo_sz + 8, ly + logo_sz + 8], radius=18, fill=(8, 12, 24, 215), outline=track_accent, width=2)
+            draw.rounded_rectangle([lx - 8, ly - 8, lx + logo_sz + 8, ly + logo_sz + 8], radius=18, fill=(8, 12, 24, 225), outline=track_accent, width=3)
             bg.alpha_composite(logo, (lx, ly))
+        # Subtle high-contrast outer frame glow for feed pop
+        draw = ImageDraw.Draw(bg)
+        draw.rectangle([0, 0, width - 1, height - 1], outline=track_accent, width=6)
         bg.convert("RGB").save(out_path, format="PNG", optimize=True)
         return out_path
 
@@ -169,7 +234,8 @@ def _compose_cover_image(
         chip_y = int(height * 0.43) if portrait else int(height * 0.74)
         chip_x = 56 if portrait else 54
         f_chip = _load_font(34 if portrait else 26, bold=True)
-        txt = "ALERT: PROD 500"
+        hl_up = headline.upper()
+        txt = "ALERT: PROD 500" if any(k in hl_up for k in ("PROD", "500", "FRIDAY", "DEPLOY")) else ("GIT DISASTER!" if "GIT" in hl_up or "DELETE" in hl_up else "MAJOR BUG ALERT!")
         tb = draw.textbbox((0, 0), txt, font=f_chip)
         draw.rounded_rectangle([chip_x, chip_y, chip_x + (tb[2] - tb[0]) + 46, chip_y + 62], radius=16, fill=(220, 38, 38, 245), outline="#FEF08A", width=3)
         draw.text((chip_x + 23, chip_y + 12), txt, font=f_chip, fill="#FFFFFF")
@@ -190,21 +256,24 @@ def _compose_cover_image(
     else:
         hy_txt = (240 if portrait else 140)
 
-    # Small category accent pill above headline
+    # Small category accent pill + glowing PART badge above headline (sitcom_cast high-CTR style!)
     if subline:
         f_sub = _load_font(32 if portrait else 24, bold=True)
         sb = draw.textbbox((0, 0), subline.upper(), font=f_sub)
-        draw.rounded_rectangle([pad_x, hy_txt - 66, pad_x + (sb[2] - sb[0]) + 34, hy_txt - 16], radius=12, fill="#FF6B2B")
-        draw.text((pad_x + 17, hy_txt - 58), subline.upper(), font=f_sub, fill="#FFFFFF")
+        pill_w = (sb[2] - sb[0]) + 38
+        draw.rounded_rectangle([pad_x, hy_txt - 72, pad_x + pill_w, hy_txt - 16], radius=14, fill="#FF6B2B", outline="#FFFFFF", width=2)
+        draw.text((pad_x + 19, hy_txt - 62), subline.upper(), font=f_sub, fill="#FFFFFF")
+        if effective_part:
+            _draw_part_badge(bg, effective_part, pad_x + pill_w + 16, hy_txt - 74, portrait=portrait, accent_hex="#FACC15")
+            draw = ImageDraw.Draw(bg)
+    elif effective_part:
+        _draw_part_badge(bg, effective_part, pad_x, hy_txt - 74, portrait=portrait, accent_hex="#FACC15")
+        draw = ImageDraw.Draw(bg)
 
     for li, ln in enumerate(lines):
         col = "#FACC15" if li == len(lines) - 1 else "#FFFFFF"
-        if portrait:
-            draw.text((pad_x + 6, hy_txt + 6), ln, font=f_head, fill=(0, 0, 0, 220))
-            draw.text((pad_x, hy_txt), ln, font=f_head, fill=col)
-        else:
-            draw.text((pad_x + 5, hy_txt + 5), ln, font=f_head, fill=(0, 0, 0, 225))
-            draw.text((pad_x, hy_txt), ln, font=f_head, fill=col)
+        draw.text((pad_x + 6, hy_txt + 6), ln, font=f_head, fill=(0, 0, 0, 235))
+        draw.text((pad_x, hy_txt), ln, font=f_head, fill=col, stroke_width=4, stroke_fill=(6, 10, 18, 255))
         hy_txt += line_h
 
     # Small Axisora Forge brand logo badge (never dominates the cover!)
@@ -354,6 +423,7 @@ def generate_cover_suite(
                 visual_mode=visual_mode,
                 series_slug=series_slug,
                 preview_snippet=c.get("snippet", ""),
+                part_label=_extract_part_label(video, c["subline"], c["headline"]),
             )
             storage_key = f"videos/{video.id}/covers/v{video.version_number}_{fmt_key}_{slug}.png"
             storage.put_file(local_png, storage_key, "image/png")

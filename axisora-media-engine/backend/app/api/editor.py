@@ -293,16 +293,21 @@ async def upload_media(file: UploadFile = File(...), db: Session = Depends(get_d
     storage = get_storage()
     work_dir = get_temp_dir("lib_upload")
     try:
-        safe_name = Path(file.filename or f"upload{ext}").name
+        import re as _re
+        import uuid as _uuid
+        raw_stem = Path(file.filename or f"upload{ext}").stem
+        clean_stem = _re.sub(r"[^A-Za-z0-9_-]+", "_", raw_stem).strip("_")[:60] or "upload"
+        safe_name = f"{clean_stem}_{_uuid.uuid4().hex[:6]}{ext}"
         tmp = work_dir / safe_name
         tmp.write_bytes(data)
         info = probe_media_file(tmp) if kind in ("video", "audio") else {"duration_sec": 4.0, "width": 0, "height": 0}
-        key, sz, _ = storage.put_file(tmp, f"library/uploads/{safe_name}", file.content_type or "application/octet-stream")
+        guessed_mime = file.content_type or ("video/mp4" if ext == ".mp4" else "application/octet-stream")
+        key, sz, _ = storage.put_file(tmp, f"library/uploads/{safe_name}", guessed_mime)
         asset = MediaAsset(
-            source_type="upload", media_kind=kind, title=Path(safe_name).stem[:180],
+            source_type="upload", media_kind=kind, title=raw_stem[:180],
             storage_key=key, duration_sec=round(info["duration_sec"] or 4.0, 2),
             width=info.get("width", 0), height=info.get("height", 0),
-            mime_type=file.content_type or "application/octet-stream", size_bytes=sz,
+            mime_type=guessed_mime, size_bytes=sz,
             license_name="User Uploaded / Owned", cost_inr=0.0,
         )
         db.add(asset)

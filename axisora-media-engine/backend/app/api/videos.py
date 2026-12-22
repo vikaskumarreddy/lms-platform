@@ -209,6 +209,102 @@ def trigger_render(
     return {"mode": "sync", **_serialize_video(rendered, include_qa=True)}
 
 
+@router.post("/batch-render-tracks", status_code=202)
+def batch_render_one_per_track(
+    format_preset: str = Query("reels_9x16"),
+    include_bgm: bool = Query(True),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin", "editor")),
+):
+    """Generate script + queue 1 video render from EACH active track (Docker, Java, Spring Boot, MySQL, Office Comedy)."""
+    from app.models.content import Series, Topic
+    from app.services.content_engine import generate_script_from_topic, resolve_visual_mode
+
+    preset = FORMAT_PRESETS.get(format_preset, FORMAT_PRESETS["reels_9x16"])
+    track_slugs = ["docker-visual", "java-basics", "spring-boot-basics", "mysql-basics", "office-memes"]
+    series_rows = db.query(Series).filter(Series.slug.in_(track_slugs), Series.is_active.is_(True)).all()
+    by_slug = {s.slug: s for s in series_rows}
+    ordered = [by_slug[sl] for sl in track_slugs if sl in by_slug]
+    if not ordered:
+        raise HTTPException(status_code=404, detail="No active 5-track series found. Seed tracks first.")
+
+    q = None
+    try:
+        q = get_queue("render")
+    except Exception:
+        pass
+
+    results = []
+    for ser in ordered:
+        topic = (
+            db.query(Topic)
+            .filter(Topic.series_id == ser.id, Topic.status == "approved")
+            .order_by(Topic.title.asc(), Topic.id.asc())
+            .first()
+        )
+        if not topic:
+            topic = (
+                db.query(Topic)
+                .filter(Topic.series_id == ser.id)
+                .order_by(Topic.title.asc(), Topic.id.asc())
+                .first()
+            )
+        if not topic:
+            results.append({"series_slug": ser.slug, "status": "skipped", "reason": "No topics found"})
+            continue
+
+        script = generate_script_from_topic(
+            db=db,
+            topic=topic,
+            series_id=ser.id,
+            language=ser.default_language,
+            target_duration_sec=ser.default_duration_sec,
+            created_by=user.email,
+        )
+        video = Video(
+            script_id=script.id,
+            title=script.title,
+            format_preset=format_preset,
+            width=preset["width"],
+            height=preset["height"],
+            fps=preset["fps"],
+            status="Generating",
+            approval_status="Pending Review",
+            render_stage="Queued in 5-track batch",
+            metadata_pack=script.metadata_pack or {},
+        )
+        db.add(video)
+        db.commit()
+        db.refresh(video)
+
+        exec_rec = WorkflowExecution(
+            workflow_name="batch_5_track_render",
+            trigger_source="batch_manual",
+            status="queued",
+            input_payload={"video_id": video.id, "script_id": script.id, "series_slug": ser.slug, "format_preset": format_preset},
+        )
+        db.add(exec_rec)
+        db.commit()
+        db.refresh(exec_rec)
+
+        if q:
+            job = q.enqueue(job_render_video, video.id, script.id, format_preset, exec_rec.id, include_bgm, job_timeout=900)
+            exec_rec.rq_job_id = job.id
+            db.commit()
+
+        results.append({
+            "series_slug": ser.slug,
+            "series_name": ser.name,
+            "visual_mode": resolve_visual_mode(ser),
+            "topic_title": topic.title,
+            "script_id": script.id,
+            "video_id": video.id,
+            "status": "queued" if q else "created",
+        })
+
+    return {"queued_count": sum(1 for r in results if r.get("video_id")), "items": results}
+
+
 @router.patch("/{video_id}/metadata")
 def update_video_metadata(
     video_id: int,

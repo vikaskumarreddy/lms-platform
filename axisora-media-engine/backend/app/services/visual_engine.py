@@ -726,7 +726,7 @@ def _draw_full_center_visual_panel(
     extra_notes: list[str] = []
     for ln in raw_lines:
         clean_ln = ln.replace("→", "->")
-        if "->" in clean_ln and not clean_ln.strip().startswith(("//", "#", "return ", "->", "public ", "System.")):
+        if "->" in clean_ln and not clean_ln.strip().startswith(("//", "#", "return ", "->", "public ", "System.", "+ ", "- ")):
             parts = [p.strip() for p in clean_ln.split("->") if p.strip()]
             if len(parts) >= 2 and len(arrow_nodes) == 0:
                 arrow_nodes = parts[:5]

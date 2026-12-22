@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -65,7 +65,7 @@ import { ToastService } from '../core/toast.service';
                 <span class="mono">{{ a.media_kind }} · {{ a.duration_sec }}s · {{ a.source_type }}</span>
                 <span class="lic">{{ a.license_name }}</span>
               </div>
-              <button class="tbtn xs" (click)="addAssetToTimeline(a)" [disabled]="!project()">+ Add</button>
+              <button class="tbtn xs primary" (click)="addAssetToTimeline(a)">+ Add</button>
             </div>
             <div class="empty-mini" *ngIf="mediaAssets().length === 0">Upload your own footage or import licensed Pexels/Pixabay clips from the Stock tab.</div>
           </div>
@@ -131,7 +131,7 @@ import { ToastService } from '../core/toast.service';
               </ng-container>
               <ng-template #liveStage>
                 <ng-container *ngIf="activeVideoClip() as vc">
-                  <video *ngIf="vc.media_type === 'video' && vc.url" [src]="vc.url" class="stage-media" [style.filter]="clipCssFilter(vc)" [style.transform]="'scale(' + (vc.scale || 1) + ')'" [muted]="true"></video>
+                  <video #stageVideo *ngIf="vc.media_type === 'video' && vc.url" [src]="vc.url" class="stage-media" controls playsinline preload="auto" [style.filter]="clipCssFilter(vc)" [style.transform]="'scale(' + (vc.scale || 1) + ')'" (loadedmetadata)="syncStageVideoTime(vc)" (timeupdate)="onStageVideoTime(vc)"></video>
                   <img *ngIf="vc.media_type === 'image' && vc.url" [src]="vc.url" class="stage-media" [style.filter]="clipCssFilter(vc)" [style.transform]="'scale(' + (vc.scale || 1) + ')'" />
                 </ng-container>
                 <div class="stage-empty" *ngIf="!activeVideoClip()">
@@ -332,6 +332,7 @@ import { ToastService } from '../core/toast.service';
 export class StudioEditorComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private toast = inject(ToastService);
+  @ViewChild('stageVideo') stageVideo?: ElementRef<HTMLVideoElement>;
   Math = Math;
 
   leftTab = signal<'media' | 'stock' | 'text' | 'ai'>('media');
@@ -493,13 +494,50 @@ export class StudioEditorComponent implements OnInit, OnDestroy {
 
   addAssetToTimeline(a: any) {
     const p = this.project();
-    if (!p) return;
-    const targetType = a.media_kind === 'audio' ? 'audio_music' : 'video_broll';
-    const tr = (p.tracks || []).find((t: any) => t.track_type === targetType) || p.tracks[0];
+    if (!p) {
+      // Auto-create a project so users are never blocked from adding an uploaded clip!
+      this.http.post<any>('/api/editor/projects', { title: `${a.title || 'Axisora Edit'}`, aspect_ratio: '9:16', fps: 30 }).subscribe({
+        next: (created) => {
+          this.project.set(created);
+          this.loadProjects();
+          this.attachAssetToProject(created, a);
+        },
+        error: (err) => this.toast.show(err?.error?.detail || 'Could not create project', 'error'),
+      });
+      return;
+    }
+    this.attachAssetToProject(p, a);
+  }
+
+  private attachAssetToProject(p: any, a: any) {
+    let tr: any = null;
+    if (a.media_kind === 'audio') {
+      tr = (p.tracks || []).find((t: any) => t.track_type === 'audio_music' && !t.is_locked) || p.tracks?.[0];
+    } else {
+      const mainTr = (p.tracks || []).find((t: any) => t.track_type === 'video_main' && !t.is_locked);
+      const brollTr = (p.tracks || []).find((t: any) => t.track_type === 'video_broll' && !t.is_locked);
+      // Put uploaded videos directly onto Main Video when Main Video is empty (so playback works right away!)
+      tr = (mainTr && !(mainTr.clips || []).length) ? mainTr : (brollTr || mainTr || p.tracks?.[0]);
+    }
+    if (!tr) {
+      this.toast.show('Unlock a track before adding clips.', 'warning');
+      return;
+    }
     this.http.post<any>(`/api/editor/projects/${p.id}/clips`, {
       track_id: tr.id, media_asset_id: a.id, label: a.title, media_type: a.media_kind,
       start_time_sec: this.playhead(), duration_sec: a.duration_sec || 4.0,
-    }).subscribe((u) => { this.project.set(u); this.toast.show(`Added '${a.title}' to ${tr.name}`, 'success'); });
+    }).subscribe({
+      next: (u) => {
+        this.project.set(u);
+        this.showExported.set(false);
+        this.toast.show(`Added '${a.title}' to ${tr.name}!`, 'success');
+        setTimeout(() => {
+          const vc = this.activeVideoClip();
+          if (vc) this.syncStageVideoTime(vc);
+        }, 120);
+      },
+      error: (err) => this.toast.show(err?.error?.detail || 'Could not add clip to track', 'error'),
+    });
   }
 
   searchStock() {
@@ -575,12 +613,42 @@ export class StudioEditorComponent implements OnInit, OnDestroy {
     return `brightness(${b}) contrast(${fx.contrast || 1}) saturate(${fx.saturation ?? 1}) blur(${fx.blur || 0}px)`;
   }
 
+  syncStageVideoTime(vc: any) {
+    const el = this.stageVideo?.nativeElement;
+    if (!el || !vc) return;
+    const offset = Math.max(0, this.playhead() - (vc.start_time_sec || 0) + (vc.trim_in_sec || 0));
+    if (Math.abs(el.currentTime - offset) > 0.35) {
+      try { el.currentTime = offset; } catch {}
+    }
+  }
+
+  onStageVideoTime(vc: any) {
+    const el = this.stageVideo?.nativeElement;
+    if (!el || !vc || !this.playing()) return;
+    const nextPos = (vc.start_time_sec || 0) + Math.max(0, el.currentTime - (vc.trim_in_sec || 0));
+    if (Math.abs(nextPos - this.playhead()) > 0.08) this.playhead.set(nextPos);
+  }
+
   togglePlay() {
     if (this.playing()) { this.stopPlay(); return; }
     this.playing.set(true);
+    const el = this.stageVideo?.nativeElement;
+    if (el) {
+      const vc = this.activeVideoClip();
+      if (vc) this.syncStageVideoTime(vc);
+      el.muted = false;
+      el.play().catch(() => { el.muted = true; el.play().catch(() => {}); });
+    }
     this.playTimer = setInterval(() => {
       const p = this.project();
       if (!p) return;
+      const vEl = this.stageVideo?.nativeElement;
+      if (vEl && !vEl.paused) {
+        const vc = this.activeVideoClip();
+        if (vc) this.onStageVideoTime(vc);
+        if (this.playhead() >= (p.duration_sec || 10)) { this.playhead.set(0); this.stopPlay(); }
+        return;
+      }
       const nxt = this.playhead() + 0.1;
       if (nxt >= (p.duration_sec || 10)) { this.playhead.set(0); this.stopPlay(); }
       else this.playhead.set(nxt);
@@ -589,6 +657,8 @@ export class StudioEditorComponent implements OnInit, OnDestroy {
 
   stopPlay() {
     this.playing.set(false);
+    const el = this.stageVideo?.nativeElement;
+    if (el) { try { el.pause(); } catch {} }
     if (this.playTimer) { clearInterval(this.playTimer); this.playTimer = null; }
   }
 

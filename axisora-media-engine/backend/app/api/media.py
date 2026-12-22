@@ -20,4 +20,4 @@ def stream_media(storage_key: str):
         raise HTTPException(status_code=400, detail="Invalid media path")
 
     ctype = mimetypes.guess_type(local_path.name)[0] or "application/octet-stream"
-    return FileResponse(path=local_path, media_type=ctype, filename=local_path.name)
+    return FileResponse(path=local_path, media_type=ctype, content_disposition_type="inline")

@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
@@ -148,6 +149,70 @@ def _normalize_speaker_slug(raw: str, valid_slugs: set[str], fallback: str = "se
         if alias in key and target in valid_slugs:
             return target
     return fallback if fallback in valid_slugs else (next(iter(valid_slugs), "senior-dev"))
+
+
+def extract_episode_part(title: str) -> tuple[Optional[int], str]:
+    """Parse episode part code like 'D01 — Why Docker?' -> (1, 'D01')."""
+    t = (title or "").strip()
+    m = re.search(r"\b(?:D|DAY|EP|PART|P)\s*0*(\d{1,3})\b", t, flags=re.IGNORECASE)
+    if m:
+        num = int(m.group(1))
+        return num, f"D{num:02d}"
+    return None, ""
+
+
+def enrich_metadata_with_series(
+    meta: dict[str, Any],
+    topic_title: str,
+    series: Optional[Series],
+    category: Optional[ContentCategory],
+) -> dict[str, Any]:
+    """Always inject clean Series name + Part number into YouTube title, YouTube description,
+    Instagram caption, hashtags & tags so episodes stay neatly numbered and organized!
+    """
+    out = dict(meta or {})
+    part_num, ep_code = extract_episode_part(topic_title)
+    series_name = series.name if series else (category.name if category else "Axisora Forge")
+    series_slug = series.slug if series else "axisora-forge"
+    part_tag = f"Part {part_num}" if part_num else ""
+    header_line = f"{part_tag} | {series_name} Series" if part_tag else f"Series: {series_name}"
+    next_line = f"Next: Part {part_num + 1} coming next in the {series_name} playlist!" if part_num else f"Follow the full {series_name} playlist!"
+
+    yt_title = str(out.get("youtube_title") or topic_title).strip()
+    if part_tag and part_tag.lower() not in yt_title.lower():
+        clean_base = re.sub(r"^D\d{1,3}\s*[—–-]\s*", "", yt_title).strip()
+        suffix = f" | {part_tag} | {series_name[:18]}"
+        yt_title = f"{clean_base[:max(20, 96 - len(suffix))]}{suffix}"
+    out["youtube_title"] = yt_title
+
+    desc = str(out.get("description") or "").strip()
+    if series_name.lower() not in desc.lower() or (part_tag and part_tag.lower() not in desc.lower()):
+        desc = f"{header_line}\n{next_line}\n\n{desc}\n\nAxisora Forge — Learn. Build. Laugh. Grow."
+    out["description"] = desc
+
+    ig = str(out.get("instagram_caption") or "").strip()
+    if series_name.lower() not in ig.lower() or (part_tag and part_tag.lower() not in ig.lower()):
+        ig = f"{header_line}\n\n{ig}\n\nSave & follow @axisoraforge for {part_tag + ' → ' + f'Part {part_num + 1}' if part_num else 'more daily episodes'}!"
+    out["instagram_caption"] = ig
+
+    series_hash = "#" + re.sub(r"[^A-Za-z0-9]", "", series_name)
+    hashes = list(out.get("hashtags") or [])
+    for h in [series_hash, f"#Part{part_num}" if part_num else "", "#AxisoraForge"]:
+        if h and h not in hashes:
+            hashes.append(h)
+    out["hashtags"] = hashes[:12]
+
+    tags = list(out.get("tags") or [])
+    for tg in [series_name.lower(), f"part {part_num}" if part_num else "", "axisora forge"]:
+        if tg and tg not in tags:
+            tags.append(tg)
+    out["tags"] = tags[:25]
+
+    out["series_name"] = series_name
+    out["series_slug"] = series_slug
+    out["part_number"] = part_num
+    out["episode_code"] = ep_code
+    return out
 
 
 def _clean_spoken_text(text: str) -> str:
@@ -835,7 +900,7 @@ def generate_script_from_topic(
         closing_statement=str(payload.get("closing_statement") or ""),
         cta=str(payload.get("cta") or "Follow @axisoraforge — Learn. Build. Laugh. Grow."),
         supporting_sources=sources,
-        metadata_pack=payload.get("metadata_pack") or {},
+        metadata_pack=enrich_metadata_with_series(payload.get("metadata_pack") or {}, topic.title, series, category),
         current_version=1,
         ai_provider_used=provider_label,
         status="draft",

@@ -453,6 +453,13 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
     local_mp4 = storage.get_local_path(video.video_storage_key)
 
     desc_full = job.description or ""
+    meta_pack = video.metadata_pack or {}
+    ser_name = str(meta_pack.get("series_name") or "").strip()
+    part_num = meta_pack.get("part_number")
+    if ser_name and ser_name.lower() not in desc_full.lower():
+        header = f"Part {part_num} | {ser_name} Series" if part_num else f"Series: {ser_name}"
+        next_ln = f"Subscribe for Part {int(part_num) + 1} in the {ser_name} playlist!" if part_num else ""
+        desc_full = f"{header}\n{next_ln}\n\n{desc_full}".strip()
     if job.hashtags:
         desc_full = f"{desc_full}\n\n{' '.join(job.hashtags)}"
     raw_title = str(job.title or "").replace("| Axisora Forge", "").replace("— Axisora Forge", "").strip()
@@ -548,10 +555,46 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
         except Exception as exc:
             logger.warning("YouTube caption upload skipped for %s (check youtube.force-ssl scope): %s", yt_video_id, exc)
 
+    # Best-effort auto-add uploaded video into its dedicated Series YouTube Playlist so the channel stays organized!
+    playlist_id = None
+    if ser_name:
+        try:
+            playlist_title = f"{ser_name} — Axisora Forge"
+            existing_pls = yt.playlists().list(part="snippet", mine=True, maxResults=50).execute().get("items", [])
+            match = next((pl for pl in existing_pls if (pl.get("snippet", {}).get("title") or "").strip().lower() == playlist_title.lower()), None)
+            if match:
+                playlist_id = match["id"]
+            else:
+                created_pl = yt.playlists().insert(
+                    part="snippet,status",
+                    body={
+                        "snippet": {
+                            "title": playlist_title,
+                            "description": f"Complete step-by-step {ser_name} series by Axisora Forge — Learn. Build. Laugh. Grow.",
+                        },
+                        "status": {"privacyStatus": "public"},
+                    },
+                ).execute()
+                playlist_id = created_pl.get("id")
+            if playlist_id:
+                yt.playlistItems().insert(
+                    part="snippet",
+                    body={
+                        "snippet": {
+                            "playlistId": playlist_id,
+                            "resourceId": {"kind": "youtube#video", "videoId": yt_video_id},
+                        }
+                    },
+                ).execute()
+                logger.info("Added YouTube video %s to playlist '%s' (%s)", yt_video_id, playlist_title, playlist_id)
+        except Exception as exc:
+            logger.warning("YouTube playlist sync skipped for %s (reconnect with youtube.force-ssl scope): %s", yt_video_id, exc)
+
     return {
         "external_video_id": yt_video_id,
         "external_url": f"https://youtube.com/watch?v={yt_video_id}",
         "thumbnail_uploaded": thumb_uploaded,
+        "playlist_id": playlist_id,
         "raw": response,
     }
 
