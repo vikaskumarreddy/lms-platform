@@ -389,7 +389,7 @@ def synthesize_dialogue(
     from app.services.credentials import get_credential
 
     language = voice_profile.language if voice_profile else "en-IN"
-    raw_text = (text or "").strip() or "Axisora Forge!"
+    raw_text = re.sub(r"[`*_]{1,3}", "", (text or "")).strip() or "Axisora Forge!"
     normalized_text, use_telugu_voice = normalize_telugu_script_for_tts(raw_text)
     if use_telugu_voice:
         language = "te-IN"

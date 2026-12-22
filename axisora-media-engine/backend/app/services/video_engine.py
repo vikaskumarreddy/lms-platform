@@ -354,6 +354,10 @@ def render_video_from_script(
             out_mp4=outro_mp4, width=width, height=height, fps=fps, anim_fps=anim_fps,
             video_bitrate=preset["video_bitrate"], camera_direction="zoom_in",
         )
+        outro_ding = work_dir / "sfx_outro.wav"
+        ding_file = generate_sfx("ding", outro_ding)
+        if ding_file:
+            sfx_events.append((cursor_sec + 0.05, ding_file))
         clip_paths.append(outro_mp4)
         audio_paths.append(outro_wav)
         cursor_sec += outro_dur
@@ -380,11 +384,11 @@ def render_video_from_script(
         vo_master = work_dir / "voiceover_master.wav"
         subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(aud_list), "-c", "copy", str(vo_master)], capture_output=True, check=True, timeout=60)
 
-        # Independent Dialogue / BGM / SFX gain mixing
+        # Independent Dialogue / BGM / SFX gain mixing (audible warm bed including brand outro!)
         final_audio = work_dir / "audio_master.wav"
         d_gain = float(mix_cfg.get("dialogue_gain", 1.0))
-        b_gain = float(mix_cfg.get("bgm_gain", 0.16))
-        s_gain = float(mix_cfg.get("sfx_gain", 0.42))
+        b_gain = float(mix_cfg.get("bgm_gain", 0.36))
+        s_gain = float(mix_cfg.get("sfx_gain", 0.45))
 
         if include_bgm or sfx_events:
             inputs = ["-i", str(vo_master)]
@@ -407,7 +411,7 @@ def render_video_from_script(
                 mix_labels.append(f"[sfx{s_i}]")
                 input_idx += 1
 
-            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-13.5:TP=-0.9:LRA=6,alimiter=limit=0.92[aout]")
+            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-13.0:TP=-0.8:LRA=6,alimiter=limit=0.92[aout]")
             mix_res = subprocess.run(
                 ["ffmpeg", "-y", *inputs, "-filter_complex", ";".join(filter_parts), "-map", "[aout]", "-ar", "44100", "-ac", "2", str(final_audio)],
                 capture_output=True, text=True, timeout=120,

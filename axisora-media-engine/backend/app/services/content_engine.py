@@ -27,18 +27,23 @@ CORE STORYTELLING & COMEDY QUALITY BAR (WRITE LIKE A HIT SHORT FILM, NOT A SLIDE
    - For `"telugu-english"` or `"telugu"`: write ALL Telugu dialogue words in **REAL NATIVE TELUGU UNICODE (తెలుగు లిపి)** using natural spoken Hyderabad/Andhra office slang (`"అరే!"`, `"ఏమైంది రా?"`, `"చిన్న technical issue"`, `"కాఫీ తాగడానికి ముందు నిన్ను తాగాలనిపిస్తుంది రా!"`, `"అంత ఈజీగా మర్చిపోదు!"`) and keep standard tech terms/commands in English (`merge conflict`, `git push --force`, `git reflog`, `HEAD`, `production`).
    - **NEVER** use Romanized Teluglish (`"ga"`, `"ra"`, `"lo"`, `"cheste"`, `"ayindi"`).
    - For `"english"`: crisp, witty Indian English sitcom banter.
-4. **STRUCTURE (HOOK-FIRST, 45–60s):**
-   - **Scene 1 (0–6s, HOOK):** Start *immediately* inside the disaster/mistake with an iconic reaction line + bold `on_screen_text` (e.g., `"3 DAYS OF CODE DELETED"`).
-   - **Scene 2 (Confrontation / Escalation):** Someone discovers the mess; guilty nervous excuse vs disbelief reaction (`heartbeat` / `record_scratch` beats).
-   - **Scene 3 (Deadpan Mentor Enters):** Senior enters calmly with coffee, asks what command ran, delivers a razor-sharp relatable roast/joke!
-   - **Scene 4 (Investigation):** Clear step-by-step **readable terminal/code visual** (`visual_type: "terminal"` or `"code"`). Show REAL, copy-pasteable commands + illustrative short output.
-   - **Scene 5 (Safe Fix / Rescue):** ALWAYS teach the **safe, production-grade engineering fix** (e.g. `git show <sha>` → `git branch recovery-branch <sha>` → `git push origin recovery-branch` instead of reckless `--force` or blind destructive commands!).
-   - **Scene 6 (Punchline + CTA):** Memorable sitcom punchline + quick call-to-action BEFORE the brief outro.
-5. **STRICT RULES:**
+4. **STRUCTURE — PROBLEM FIRST → IMMEDIATE COMPLETE SOLUTION (45–60s):**
+   - **Scene 1 (0–6s, HOOK):** Open *immediately* inside the real problem/mistake with an iconic reaction + bold `on_screen_text` (e.g., `"3 DAYS OF CODE DELETED"`).
+   - **Scene 2 (Immediate Root Cause & Warning):** Immediately explain *why* the naive panic command (`git push --force`, skipping secret rotation, deleting files blindly) makes it worse — and start the real fix right away!
+   - **Scenes 3–5 (COMPLETE END-TO-END SOLUTION — NEVER HALF-BAKED!):**
+     - **CRITICAL:** **NEVER** just mention one command (`"use git reset --soft HEAD~1"`) and stop! ALWAYS explain **what happens next** step-by-step until the issue is **100% resolved and verified**:
+       - *Undo a bad commit:* `git reset --soft HEAD~1` (keeps changes staged) → **modify/fix the file** → `git add [file]` → `git commit -m "fix: ..."` → `git push --force-with-lease` (never raw `--force`, only on safe branch!).
+       - *Leaked API key / secret pushed:* **Step 1 MUST be revoke & rotate the key IMMEDIATELY** in the provider dashboard (resetting Git does NOT un-leak a pushed secret!) → remove secret into `.env` + add to `.gitignore` → clean commit/history → push safely.
+       - *Force-push deleted teammate code:* `git reflog` → `git show [sha]` → `git branch recovery-branch [sha]` → verify code → `git push origin recovery-branch`.
+     - Every command shown in `code_snippet` MUST match the exact scenario (NEVER write `'Fixed typo'` when removing a leaked secret!).
+   - **Final scene:** Memorable sitcom punchline + short Axisora Forge CTA.
+5. **STRICT QUALITY RULES:**
+   - **NEVER** include raw Markdown backticks (`` ` ``), `**`, or `__` inside `dialogue_lines`, `dialogue_text`, or `subtitle_text`! Write clean natural spoken text.
+   - **ALWAYS** set `secondary_character_slug` whenever **two** characters speak inside the same scene (never leave one character alone while a second voice talks!).
    - **NEVER** include third-party URLs, website names, blog links, or copyrighted memes in prompts, `visual_instructions`, or dialogue.
    - **NEVER** use `<` or `>` characters in `metadata_pack.youtube_title` or `metadata_pack.description` (YouTube Data API rejects them with `invalidDescription`; use `[filename]` or `my-branch` instead!).
    - **NEVER** splice unrelated RSS headlines into a comedy plot.
-   - `code_snippet`: 3–5 SHORT, complete, untruncated lines only (readable on a phone screen).
+   - `code_snippet`: 4–6 SHORT, complete, untruncated lines (keep every line ≤ 38 chars so it NEVER wraps mid-flag on a mobile screen!).
    - Return strictly valid JSON matching the exact schema requested.
 """
 
@@ -569,7 +574,7 @@ def generate_script_from_topic(
         for item in raw_dlines:
             if not isinstance(item, dict):
                 continue
-            tx = str(item.get("text") or item.get("line") or "").strip()
+            tx = str(item.get("text") or item.get("line") or "").replace("`", "").replace("**", "").strip()
             if not tx:
                 continue
             sp = str(item.get("speaker_id") or item.get("character") or cslug).strip()
@@ -581,7 +586,13 @@ def generate_script_from_topic(
             })
         joined_text = " ".join(x["text"] for x in dlines) if dlines else ""
         # Always prefer actual spoken dialogue lines over visual action summaries!
-        scene_dialogue = joined_text or str(sdata.get("dialogue_text") or "").strip()
+        scene_dialogue = (joined_text or str(sdata.get("dialogue_text") or "")).replace("`", "").replace("**", "").strip()
+        # Ensure secondary_character_slug is populated whenever 2 speakers share a scene!
+        sec_slug = str(sdata.get("secondary_character_slug") or "").strip()
+        if not sec_slug and dlines:
+            other_speakers = [x["speaker_id"] for x in dlines if x["speaker_id"] != cslug and x["speaker_id"] in char_voice_map]
+            if other_speakers:
+                sec_slug = other_speakers[0]
         scene = Scene(
             script_id=script.id,
             scene_order=int(sdata.get("scene_order") or idx),
@@ -590,7 +601,7 @@ def generate_script_from_topic(
             visual_instructions=str(sdata.get("visual_instructions") or ""),
             background_slug=str(sdata.get("background_slug") or (series.default_background_slug if series else "dev-office")),
             character_slug=cslug,
-            secondary_character_slug=str(sdata.get("secondary_character_slug") or ""),
+            secondary_character_slug=sec_slug,
             expression=str(sdata.get("expression") or "neutral"),
             emotion=str(sdata.get("emotion") or "neutral"),
             character_action=str(sdata.get("character_action") or "talk"),

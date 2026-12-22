@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -19,6 +20,9 @@ from sqlalchemy.orm import Session
 from app.services.credentials import get_credential
 
 logger = logging.getLogger(__name__)
+
+# Skip repeated 429 image calls for 10 min so renders stay fast & logs stay clean
+_QUOTA_COOLDOWN_UNTIL: float = 0.0
 
 GEMINI_IMAGE_MODELS = [
     "gemini-3.1-flash-image",
@@ -43,6 +47,9 @@ def generate_photoreal_scene_image(
     cache_dir: Optional[Path] = None,
 ) -> Optional[Path]:
     """Generate (or return cached) photorealistic scene photograph via Gemini Image API."""
+    global _QUOTA_COOLDOWN_UNTIL
+    if time.monotonic() < _QUOTA_COOLDOWN_UNTIL:
+        return None
     api_key = get_credential(db, "GEMINI_API_KEY") if db is not None else ""
     if not api_key:
         return None
@@ -72,6 +79,10 @@ def generate_photoreal_scene_image(
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             try:
                 r = client.post(url, params={"key": api_key}, json=payload)
+                if r.status_code == 429:
+                    _QUOTA_COOLDOWN_UNTIL = time.monotonic() + 600.0
+                    logger.warning("Gemini Image quota hit (HTTP 429); pausing AI image calls for 10m.")
+                    return None
                 if r.status_code != 200:
                     logger.warning("Gemini Image %s HTTP %s: %s", model, r.status_code, r.text[:160])
                     continue

@@ -536,12 +536,25 @@ def _compute_pose(action: str, t: float, is_speaking: bool, mouth_shape: str = "
     return {"dx": dx, "dy": bob, "tilt": tilt, "l_arm": l_arm, "r_arm": r_arm, "eye_shift": eye_shift}
 
 
+def _clean_caption_text(text: str) -> str:
+    """Strip raw Markdown formatting (backticks, **, __) so captions never show code punctuation."""
+    return re.sub(r"[`*_]{1,3}", "", (text or "")).strip()
+
+
 def _window_caption_chunk(text: str, start_sec: float, end_sec: float, t_sec: float, max_words: int = 5) -> str:
-    """Break long sentences into snappy dynamic 3–5 word caption chunks (true Shorts/Reels pacing!)."""
-    words = (text or "").strip().split()
+    """Break long sentences into BALANCED 3–5 word caption chunks (NO orphan 1-word tails!)."""
+    cleaned = _clean_caption_text(text)
+    words = cleaned.split()
     if len(words) <= max_words:
-        return (text or "").strip()
-    chunks = [" ".join(words[i : i + max_words]) for i in range(0, len(words), max_words)]
+        return cleaned
+    n_chunks = max(2, math.ceil(len(words) / max_words))
+    base_size, rem = divmod(len(words), n_chunks)
+    chunks: list[str] = []
+    pos = 0
+    for ci in range(n_chunks):
+        sz = base_size + (1 if ci < rem else 0)
+        chunks.append(" ".join(words[pos : pos + sz]))
+        pos += sz
     dur = max(0.3, end_sec - start_sec)
     prog = max(0.0, min(0.999, (t_sec - start_sec) / dur))
     idx = min(len(chunks) - 1, int(prog * len(chunks)))
@@ -637,14 +650,24 @@ def _draw_cinematic_chrome(
             ty += line_step
         banner_bottom = hy + box_h
 
-    # Large mobile-readable Code / Terminal Card (ALWAYS positioned safely below headline banner!)
+    # Large mobile-readable Code / Terminal Card (auto-fits content tightly + keeps highlight on wrapped lines!)
     if visual_type in ("code", "terminal", "diagram") and code_snippet and not is_end_screen:
         card_top = max(220, banner_bottom + 26) if portrait else max(150, banner_bottom + 20)
-        card_h = 540 if portrait else 430
         card_w = width - pad * 2 if portrait else int(width * 0.58)
+        wrap_w = 42 if portrait else 44
+        line_h = 46 if portrait else 40
+
+        rendered_rows: list[tuple[str, bool, bool]] = []
+        for raw_ln in code_snippet.splitlines()[:9]:
+            is_bad = any(k in raw_ln for k in ("ERROR", "FAIL", "MISSING", "<<<", ">>>", "- ", "???"))
+            is_good = any(k in raw_ln for k in ("+ ", "FIXED", "ONLINE", "200 OK", "git pull", "git commit", "git push", "git branch", "git reflog", "git rm"))
+            for wl in textwrap.wrap(raw_ln, width=wrap_w)[:2]:
+                rendered_rows.append((wl, is_bad, is_good))
+        card_h = max(260, min(560, 108 + len(rendered_rows) * line_h + 26))
+
         code_low = (code_snippet or "").lower()
         is_conflict_or_err = any(k in code_low for k in ("error [", "fatal", "exception", "prod-500", "<<<<<<<"))
-        is_fix_cmd = any(k in code_low for k in ("git pull", "git commit", "git push", "git branch", "git show", "git reflog", "200 ok", "online"))
+        is_fix_cmd = any(k in code_low for k in ("git pull", "git commit", "git push", "git branch", "git show", "git reflog", "git reset", "200 ok", "online"))
         border = "#EF4444" if (is_conflict_or_err and not is_fix_cmd) else ("#10B981" if is_fix_cmd else "#22D3EE")
         bg_col = (20, 8, 12, 246) if (is_conflict_or_err and not is_fix_cmd) else (9, 15, 28, 246)
         draw.rounded_rectangle([pad, card_top, pad + card_w, card_top + card_h], radius=26, fill=bg_col, outline=border, width=4)
@@ -667,22 +690,18 @@ def _draw_cinematic_chrome(
         draw.text((pad + 122, card_top + 17), label, font=_load_mono_font(24), fill="#CBD5E1")
         draw.line([pad, card_top + 62, pad + card_w, card_top + 62], fill=(148, 163, 184, 75), width=2)
 
-        f_code = _load_mono_font(31 if portrait else 27)
+        f_code = _load_mono_font(28 if portrait else 25)
         cy = card_top + 84
-        max_cy = card_top + card_h - 46
-        for raw_ln in code_snippet.splitlines()[:9]:
-            for wl in textwrap.wrap(raw_ln, width=38 if portrait else 42)[:2]:
-                if cy > max_cy:
-                    break
-                is_bad = any(k in wl for k in ("ERROR", "FAIL", "MISSING", "<<<", ">>>", "- ", "???"))
-                is_good = any(k in wl for k in ("+ ", "FIXED", "ONLINE", "200 OK", "git pull", "git commit", "git push", "git branch", "git reflog"))
-                if is_bad:
-                    draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 38], fill=(220, 38, 38, 72))
-                elif is_good:
-                    draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 38], fill=(16, 185, 129, 68))
-                col = "#FCA5A5" if is_bad else ("#86EFAC" if is_good else ("#7DD3FC" if wl.strip().startswith(("#", "//", "==")) else "#F8FAFC"))
-                draw.text((pad + 28, cy), wl, font=f_code, fill=col)
-                cy += 48 if portrait else 42
+        for wl, is_bad, is_good in rendered_rows:
+            if cy > card_top + card_h - 42:
+                break
+            if is_bad:
+                draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 36], fill=(220, 38, 38, 72))
+            elif is_good:
+                draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 36], fill=(16, 185, 129, 68))
+            col = "#FCA5A5" if is_bad else ("#86EFAC" if is_good else ("#7DD3FC" if wl.strip().startswith(("#", "//", "==")) else "#F8FAFC"))
+            draw.text((pad + 26, cy), wl, font=f_code, fill=col)
+            cy += line_h
 
     # Crisp Short Closing Brand Screen
     if is_end_screen:
@@ -707,11 +726,13 @@ def _draw_cinematic_chrome(
 
     # Place subtle brand handle top-right so bottom stays 100% clear for YouTube Shorts/Reels UI!
     f_wm = _load_font(22 if portrait else 18, bold=True)
-    wm = "@axisoraforge"
-    wb = draw.textbbox((0, 0), wm, font=f_wm)
     if is_end_screen:
-        draw.text(((width - (wb[2] - wb[0])) // 2, height - (320 if portrait else 42)), "axisoraforge.in  •  @axisoraforge", font=f_wm, fill="#CBD5E1")
+        end_wm = "axisoraforge.in  •  @axisoraforge"
+        ewb = draw.textbbox((0, 0), end_wm, font=f_wm)
+        draw.text(((width - (ewb[2] - ewb[0])) // 2, height - (320 if portrait else 42)), end_wm, font=f_wm, fill="#CBD5E1")
     else:
+        wm = "@axisoraforge"
+        wb = draw.textbbox((0, 0), wm, font=f_wm)
         draw.rounded_rectangle([width - pad - (wb[2] - wb[0]) - 28, 44, width - pad, 86], radius=21, fill=(8, 12, 24, 175))
         draw.text((width - pad - (wb[2] - wb[0]) - 14, 52), wm, font=f_wm, fill="#E2E8F0")
 
@@ -786,8 +807,8 @@ def render_animated_scene_frames(
     n_frames = max(8, int(round(duration_sec * anim_fps)))
     frames: list[Path] = []
     has_card = visual_type in ("code", "terminal", "diagram") and bool(code_snippet)
-    shot_scale = {"wide_establishing": 0.9, "medium": 1.0, "closeup_reaction": 1.18, "dramatic_zoom": 1.10, "two_char": 0.84, "code_closeup": 0.62}.get(shot_type, 1.0)
-    base_char_sz = int((860 if portrait else 700) * shot_scale * (0.58 if has_card else 1.0))
+    shot_scale = {"wide_establishing": 0.9, "medium": 1.0, "closeup_reaction": 1.06, "dramatic_zoom": 1.04, "two_char": 0.86, "code_closeup": 0.72}.get(shot_type, 1.0)
+    base_char_sz = int((860 if portrait else 700) * shot_scale * (0.72 if has_card else 1.0))
 
     # When a fresh photorealistic AI scene photograph is provided (via Gemini Image API),
     # use true Ken Burns camera motion on the full-bleed photo instead of pasting a static cutout!
@@ -872,7 +893,19 @@ def render_animated_scene_frames(
                     right_arm_deg=p_main["r_arm"], status_glow=glow_main, speaking=primary_speaking,
                 )
                 m_sec = mouth_shape_at(lip_sync_data, t_sec, secondary_character_slug, default="closed") if sec_speaking else "closed"
-                expr_sec = active_expr if sec_speaking else ("happy" if green_mode else ("shocked" if expression in ("angry", "panic", "shocked") else "happy"))
+                line_emo = ((active_line or {}).get("emotion") or "").lower()
+                if sec_speaking and active_expr:
+                    expr_sec = active_expr
+                elif line_emo in ("panicked", "desperate", "shocked", "fear", "alarm"):
+                    expr_sec = "shocked"
+                elif line_emo in ("confused", "nervous", "guilty", "warning"):
+                    expr_sec = "guilty"
+                elif line_emo in ("thinking", "sarcastic", "instructive", "teaching", "explaining", "calm"):
+                    expr_sec = "thinking"
+                elif green_mode or line_emo in ("happy", "proud", "excited", "celebrate"):
+                    expr_sec = "happy"
+                else:
+                    expr_sec = "guilty" if (alert_mode or "reset" in f"{heading} {on_screen_text}".lower()) else "thinking"
                 act_sec = active_action if sec_speaking else secondary_character_action
                 p_sec = _compute_pose(act_sec, t_sec, sec_speaking, mouth_shape=m_sec, phase_offset=scene_index * 0.7 + 1.8)
                 blk_sec = _blink_amount_at(t_sec, offset_sec=scene_index * 1.1 + 1.65, period_sec=3.7)
