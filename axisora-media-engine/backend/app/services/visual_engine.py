@@ -100,8 +100,8 @@ EXPR_ALIASES = {
     "disappointed": ["guilty", "sad", "neutral"],
     "happy": ["happy", "celebrate", "proud", "guilty", "calm", "default"],
     "celebrate": ["happy", "celebrate", "guilty", "calm", "default"],
-    "proud": ["explaining", "calm", "happy", "default"],
-    "thinking": ["calm", "explaining", "thinking", "default"],
+    "proud": ["happy", "celebrate", "explaining", "calm", "default"],
+    "thinking": ["thinking", "explaining", "calm", "guilty", "default"],
     "explaining": ["explaining", "calm", "default"],
     "angry": ["angry", "calm", "default"],
     "neutral": ["calm", "default", "happy", "guilty"],
@@ -555,8 +555,10 @@ def _draw_rich_subtitle(
 ) -> None:
     if not text:
         return
-    sub_box_top = height - (355 if portrait else 190)
-    sub_box_bot = height - (142 if portrait else 38)
+    # YouTube Shorts / Instagram Reels TRUE SAFE ZONE:
+    # Bottom ~420px is covered by @channel, Subscribe button, title & progress bar!
+    sub_box_top = height - (610 if portrait else 190)
+    sub_box_bot = height - (425 if portrait else 38)
     spec = CHARACTER_SPECS.get(speaker_slug, CHARACTER_SPECS["senior-dev"])
     accent = spec.get("sub_color", "#FF6B2B")
 
@@ -614,37 +616,46 @@ def _draw_cinematic_chrome(
         draw.rounded_rectangle([pad, 40, pad + 60, 100] if portrait else [pad, 32, pad + 52, 84], radius=14, fill=(8, 12, 24, 185), outline=(255, 107, 43, 180), width=2)
         img.alpha_composite(logo, (pad + 6, 46 if portrait else 38))
 
-    # Punchy floating headline sticker when present (e.g., "ONE SMALL CHANGE. PRODUCTION DOWN!")
+    # Punchy floating headline sticker (tracks banner_bottom so code card NEVER overlaps headline!)
+    banner_bottom = 110 if portrait else 88
     if on_screen_text and not is_end_screen:
-        is_alert = any(k in on_screen_text.upper() for k in ("ALERT", "DOWN", "FAIL", "ERROR", "SMALL"))
-        is_ok = any(k in on_screen_text.upper() for k in ("ONLINE", "FIXED", "BACK"))
-        fill_c = (220, 38, 38, 242) if is_alert else ((16, 185, 129, 236) if is_ok else (12, 18, 34, 230))
-        f_ot = _load_font(46 if portrait else 38, bold=True)
-        wrapped = textwrap.wrap(on_screen_text.upper(), width=20 if portrait else 30)[:2]
-        hy = 135 if portrait else 98
+        is_alert = any(k in on_screen_text.upper() for k in ("ALERT", "DOWN", "FAIL", "ERROR", "DISASTER"))
+        is_ok = any(k in on_screen_text.upper() for k in ("ONLINE", "FIXED", "BACK", "SAFE", "RESOLVED", "SUCCESS"))
+        fill_c = (220, 38, 38, 242) if is_alert else ((16, 185, 129, 236) if is_ok else (12, 18, 34, 236))
+        f_ot = _load_font(42 if portrait else 36, bold=True)
+        wrapped = textwrap.wrap(on_screen_text.upper(), width=24 if portrait else 34)[:2]
+        hy = 122 if portrait else 92
+        line_step = 50 if portrait else 44
         max_w = max(draw.textbbox((0, 0), ln, font=f_ot)[2] for ln in wrapped)
-        box_h = len(wrapped) * (56 if portrait else 46) + 26
-        ox = (width - (max_w + 56)) // 2 if portrait else pad
-        draw.rounded_rectangle([ox, hy, ox + max_w + 56, hy + box_h], radius=20, fill=fill_c, outline="#FEF08A" if is_alert else "#FFFFFF", width=3)
-        ty = hy + 13
+        box_h = len(wrapped) * line_step + 24
+        ox = (width - (max_w + 52)) // 2 if portrait else pad
+        draw.rounded_rectangle([ox, hy, ox + max_w + 52, hy + box_h], radius=18, fill=fill_c, outline="#FEF08A" if is_alert else "#FFFFFF", width=3)
+        ty = hy + 12
         for ln in wrapped:
             lw = draw.textbbox((0, 0), ln, font=f_ot)[2]
-            draw.text((ox + (max_w + 56 - lw) // 2, ty), ln, font=f_ot, fill="#FFFFFF")
-            ty += 56 if portrait else 46
+            draw.text((ox + (max_w + 52 - lw) // 2, ty), ln, font=f_ot, fill="#FFFFFF")
+            ty += line_step
+        banner_bottom = hy + box_h
 
-    # Large mobile-readable red-vs-green Code Diff Card
+    # Large mobile-readable Code / Terminal Card (ALWAYS positioned safely below headline banner!)
     if visual_type in ("code", "terminal", "diagram") and code_snippet and not is_end_screen:
-        card_top = 240 if portrait else 155
-        card_h = 460 if portrait else 415
-        card_w = width - pad * 2 if portrait else int(width * 0.56)
-        border = "#EF4444" if visual_type == "terminal" else "#22D3EE"
-        bg_col = (20, 8, 12, 244) if visual_type == "terminal" else (10, 16, 30, 244)
+        card_top = max(220, banner_bottom + 26) if portrait else max(150, banner_bottom + 20)
+        card_h = 540 if portrait else 430
+        card_w = width - pad * 2 if portrait else int(width * 0.58)
+        code_low = (code_snippet or "").lower()
+        is_conflict_or_err = any(k in code_low for k in ("error [", "fatal", "exception", "prod-500", "<<<<<<<"))
+        is_fix_cmd = any(k in code_low for k in ("git pull", "git commit", "git push", "git branch", "git show", "git reflog", "200 ok", "online"))
+        border = "#EF4444" if (is_conflict_or_err and not is_fix_cmd) else ("#10B981" if is_fix_cmd else "#22D3EE")
+        bg_col = (20, 8, 12, 246) if (is_conflict_or_err and not is_fix_cmd) else (9, 15, 28, 246)
         draw.rounded_rectangle([pad, card_top, pad + card_w, card_top + card_h], radius=26, fill=bg_col, outline=border, width=4)
         for i, dc in enumerate(("#EF4444", "#F59E0B", "#22C55E")):
             draw.ellipse([pad + 26 + i * 28, card_top + 22, pad + 44 + i * 28, card_top + 40], fill=dc)
-        code_low = (code_snippet or "").lower()
-        if visual_type == "terminal" or "error [" in code_low:
-            label = "PROD ALERT LOG"
+        if "<<<<<<<" in code_low or ">>>>>>>" in code_low:
+            label = "GIT CONFLICT DIFF"
+        elif is_fix_cmd:
+            label = "GIT TERMINAL — SAFE FIX"
+        elif "error [" in code_low or "exception" in code_low or "fatal" in code_low:
+            label = "SERVER ERROR LOG"
         elif "git " in code_low:
             label = "Terminal (bash)"
         elif code_snippet.strip().startswith("1."):
@@ -652,21 +663,24 @@ def _draw_cinematic_chrome(
         elif visual_type == "diagram":
             label = "Architecture Flow"
         else:
-            label = "application-prod.properties"
+            label = "CODE EDITOR"
         draw.text((pad + 122, card_top + 17), label, font=_load_mono_font(24), fill="#CBD5E1")
         draw.line([pad, card_top + 62, pad + card_w, card_top + 62], fill=(148, 163, 184, 75), width=2)
 
         f_code = _load_mono_font(31 if portrait else 27)
-        cy = card_top + 86
-        for raw_ln in code_snippet.splitlines()[:7]:
+        cy = card_top + 84
+        max_cy = card_top + card_h - 46
+        for raw_ln in code_snippet.splitlines()[:9]:
             for wl in textwrap.wrap(raw_ln, width=38 if portrait else 42)[:2]:
-                is_bad = any(k in wl for k in ("ERROR", "FAIL", "MISSING", "- ", "???"))
-                is_good = any(k in wl for k in ("+ ", "FIXED", "ONLINE", "200 OK"))
+                if cy > max_cy:
+                    break
+                is_bad = any(k in wl for k in ("ERROR", "FAIL", "MISSING", "<<<", ">>>", "- ", "???"))
+                is_good = any(k in wl for k in ("+ ", "FIXED", "ONLINE", "200 OK", "git pull", "git commit", "git push", "git branch", "git reflog"))
                 if is_bad:
-                    draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 38], fill=(220, 38, 38, 70))
+                    draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 38], fill=(220, 38, 38, 72))
                 elif is_good:
-                    draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 38], fill=(16, 185, 129, 70))
-                col = "#FCA5A5" if is_bad else ("#86EFAC" if is_good else ("#7DD3FC" if wl.strip().startswith(("#", "//")) else "#F8FAFC"))
+                    draw.rectangle([pad + 14, cy - 4, pad + card_w - 14, cy + 38], fill=(16, 185, 129, 68))
+                col = "#FCA5A5" if is_bad else ("#86EFAC" if is_good else ("#7DD3FC" if wl.strip().startswith(("#", "//", "==")) else "#F8FAFC"))
                 draw.text((pad + 28, cy), wl, font=f_code, fill=col)
                 cy += 48 if portrait else 42
 
@@ -691,11 +705,15 @@ def _draw_cinematic_chrome(
         draw.rounded_rectangle([(width - cw) // 2, cy_cta, (width + cw) // 2, cy_cta + 62], radius=31, fill="#FF6B2B")
         draw.text(((width - (cb[2] - cb[0])) // 2, cy_cta + 13), cta_txt, font=f_cta, fill="#FFFFFF")
 
-    # Subtle bottom handle
+    # Place subtle brand handle top-right so bottom stays 100% clear for YouTube Shorts/Reels UI!
     f_wm = _load_font(22 if portrait else 18, bold=True)
-    wm = "axisoraforge.in  •  @axisoraforge"
+    wm = "@axisoraforge"
     wb = draw.textbbox((0, 0), wm, font=f_wm)
-    draw.text(((width - (wb[2] - wb[0])) // 2, height - (96 if portrait else 24)), wm, font=f_wm, fill="#CBD5E1")
+    if is_end_screen:
+        draw.text(((width - (wb[2] - wb[0])) // 2, height - (320 if portrait else 42)), "axisoraforge.in  •  @axisoraforge", font=f_wm, fill="#CBD5E1")
+    else:
+        draw.rounded_rectangle([width - pad - (wb[2] - wb[0]) - 28, 44, width - pad, 86], radius=21, fill=(8, 12, 24, 175))
+        draw.text((width - pad - (wb[2] - wb[0]) - 14, 52), wm, font=f_wm, fill="#E2E8F0")
 
 
 def _apply_rewind_fx(frame: Image.Image, frame_i: int, width: int, height: int) -> Image.Image:
@@ -736,10 +754,18 @@ def render_animated_scene_frames(
     green_mode = any(k in f"{on_screen_text} {heading}".upper() for k in ("ONLINE", "FIXED", "BACK", "RESOLUTION"))
     scene_mood = "recovery" if green_mode else ("alert" if alert_mode else "office")
 
+    # Pick scene-appropriate background: use workstation focus for coding/fix scenes,
+    # and NEVER use red server room during positive fix/resolution scenes!
+    effective_bg = background_slug
+    if visual_type in ("code", "terminal", "diagram") and (green_mode or not alert_mode):
+        effective_bg = "dev_workstation_focus" if (SETS_DIR / "dev_workstation_focus.jpg").exists() else "dev-office"
+    elif green_mode and background_slug in ("server-room", "prod-monitoring"):
+        effective_bg = "dev-office"
+
     # Oversize background slightly (+7%) for smooth 2.5D depth parallax opposite to character sway!
     px_margin_w = int(width * 0.035)
     px_margin_h = int(height * 0.025)
-    bg_full = load_cinematic_background(background_slug, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode, green_mode=green_mode)
+    bg_full = load_cinematic_background(effective_bg, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode, green_mode=green_mode)
     if bg_full is None:
         bg_full = _svg_to_pil(render_background_svg(background_slug, width + px_margin_w * 2, height + px_margin_h * 2, alert_mode=alert_mode))
 
@@ -760,8 +786,8 @@ def render_animated_scene_frames(
     n_frames = max(8, int(round(duration_sec * anim_fps)))
     frames: list[Path] = []
     has_card = visual_type in ("code", "terminal", "diagram") and bool(code_snippet)
-    shot_scale = {"wide_establishing": 0.9, "medium": 1.0, "closeup_reaction": 1.24, "dramatic_zoom": 1.15, "two_char": 0.88, "code_closeup": 0.78}.get(shot_type, 1.0)
-    base_char_sz = int((960 if portrait else 740) * shot_scale * (0.76 if has_card else 1.0))
+    shot_scale = {"wide_establishing": 0.9, "medium": 1.0, "closeup_reaction": 1.18, "dramatic_zoom": 1.10, "two_char": 0.84, "code_closeup": 0.62}.get(shot_type, 1.0)
+    base_char_sz = int((860 if portrait else 700) * shot_scale * (0.58 if has_card else 1.0))
 
     # When a fresh photorealistic AI scene photograph is provided (via Gemini Image API),
     # use true Ken Burns camera motion on the full-bleed photo instead of pasting a static cutout!
@@ -860,7 +886,7 @@ def render_animated_scene_frames(
                     head_tilt_deg=p_sec["tilt"], left_arm_deg=p_sec["l_arm"], right_arm_deg=p_sec["r_arm"],
                     status_glow=glow_sec, speaking=sec_speaking,
                 )
-                floor_y = height - (355 if portrait else 175)
+                floor_y = height - (612 if portrait else 175)
                 if portrait:
                     frame.alpha_composite(im_main, (int(20 + p_main["dx"]), int(floor_y - im_main.height + p_main["dy"])))
                     frame.alpha_composite(im_sec, (int(width - im_sec.width - 20 + p_sec["dx"]), int(floor_y - im_sec.height + p_sec["dy"])))
@@ -874,7 +900,7 @@ def render_animated_scene_frames(
                     scene_mood=scene_mood, head_tilt_deg=p_main["tilt"], left_arm_deg=p_main["l_arm"],
                     right_arm_deg=p_main["r_arm"], status_glow=glow_main, speaking=primary_speaking,
                 )
-                floor_y = height - (345 if portrait else 165)
+                floor_y = height - (612 if portrait else 165)
                 if portrait:
                     cx = (width - im_main.width) // 2 + int(p_main["dx"])
                     cy = floor_y - im_main.height + int(p_main["dy"])

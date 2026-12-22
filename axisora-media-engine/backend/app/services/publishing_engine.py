@@ -352,7 +352,8 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
     desc_full = job.description or ""
     if job.hashtags:
         desc_full = f"{desc_full}\n\n{' '.join(job.hashtags)}"
-    safe_title = _sanitize_youtube_text(job.title, max_bytes=100, max_chars=98) or "Axisora Forge Tech Short"
+    raw_title = str(job.title or "").replace("| Axisora Forge", "").replace("— Axisora Forge", "").strip()
+    safe_title = _sanitize_youtube_text(raw_title, max_bytes=100, max_chars=98) or "Axisora Forge Tech Short"
     safe_desc = _sanitize_youtube_text(desc_full, max_bytes=4900, max_chars=4900)
     safe_tags: list[str] = []
     tags_total = 0
@@ -361,6 +362,11 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
         if st and tags_total + len(st) + 1 <= 480:
             safe_tags.append(st)
             tags_total += len(st) + 1
+
+    # Detect audio language so YouTube does NOT mis-label Indian English as Hindi Devanagari!
+    has_telugu = any("\u0c00" <= ch <= "\u0c7f" for ch in f"{job.title or ''} {job.description or ''}")
+    script_lang = (video.script.language if getattr(video, "script", None) else "en-IN") or "en-IN"
+    audio_lang = "te" if (has_telugu or "telugu" in script_lang.lower()) else "en-IN"
 
     status_body: dict = {"privacyStatus": job.privacy_status, "selfDeclaredMadeForKids": False}
     if job.scheduled_for and job.scheduled_for > datetime.now(timezone.utc) + timedelta(minutes=5):
@@ -373,7 +379,8 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
             "description": safe_desc,
             "tags": safe_tags,
             "categoryId": "28",  # Science & Technology
-            "defaultLanguage": "en-IN",
+            "defaultLanguage": audio_lang,
+            "defaultAudioLanguage": audio_lang,
         },
         "status": status_body,
     }
@@ -384,20 +391,64 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
         _, response = req.next_chunk()
 
     yt_video_id = response["id"]
-    # Upload custom thumbnail when available
-    if video.thumbnail_storage_key and storage.exists(video.thumbnail_storage_key):
+    thumb_uploaded = False
+    # Prefer selected Cover Studio YouTube 16:9 thumbnail, else fallback to video.thumbnail_storage_key;
+    # ALWAYS convert to compressed JPEG (< 1.5 MB) because YouTube rejects PNGs > 2 MB!
+    chosen_thumb_key = video.thumbnail_storage_key
+    try:
+        from app.models.media import VideoCover
+        sel_cov = (
+            db.query(VideoCover)
+            .filter(VideoCover.video_id == video.id, VideoCover.platform == "youtube_16x9", VideoCover.is_selected.is_(True))
+            .first()
+        )
+        if sel_cov and sel_cov.storage_key and storage.exists(sel_cov.storage_key):
+            chosen_thumb_key = sel_cov.storage_key
+    except Exception:
+        pass
+
+    if chosen_thumb_key and storage.exists(chosen_thumb_key):
         try:
-            thumb_path = storage.get_local_path(video.thumbnail_storage_key)
+            from PIL import Image
+            src_path = storage.get_local_path(chosen_thumb_key)
+            jpg_path = src_path.with_suffix(".yt_upload.jpg")
+            im = Image.open(src_path).convert("RGB")
+            if im.width > 1280 or im.height > 720:
+                im.thumbnail((1280, 1280), Image.LANCZOS)
+            im.save(jpg_path, format="JPEG", quality=88, optimize=True)
             yt.thumbnails().set(
                 videoId=yt_video_id,
-                media_body=MediaFileUpload(str(thumb_path), mimetype="image/png"),
+                media_body=MediaFileUpload(str(jpg_path), mimetype="image/jpeg"),
             ).execute()
+            thumb_uploaded = True
+            logger.info("YouTube thumbnail uploaded cleanly for %s (%d bytes JPEG)", yt_video_id, jpg_path.stat().st_size)
         except Exception as exc:
             logger.warning("YouTube thumbnail upload skipped for %s: %s", yt_video_id, exc)
+
+    # Best-effort upload of clean SRT captions to prevent YouTube auto-guessing wrong language (e.g. Hindi)!
+    if video.subtitle_storage_key and storage.exists(video.subtitle_storage_key):
+        try:
+            srt_path = storage.get_local_path(video.subtitle_storage_key)
+            yt.captions().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "videoId": yt_video_id,
+                        "language": audio_lang,
+                        "name": "Axisora Forge Subtitles",
+                        "isDraft": False,
+                    }
+                },
+                media_body=MediaFileUpload(str(srt_path), mimetype="application/x-subrip"),
+            ).execute()
+            logger.info("YouTube SRT captions uploaded for %s (%s)", yt_video_id, audio_lang)
+        except Exception as exc:
+            logger.warning("YouTube caption upload skipped for %s (check youtube.force-ssl scope): %s", yt_video_id, exc)
 
     return {
         "external_video_id": yt_video_id,
         "external_url": f"https://youtube.com/watch?v={yt_video_id}",
+        "thumbnail_uploaded": thumb_uploaded,
         "raw": response,
     }
 

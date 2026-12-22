@@ -286,7 +286,7 @@ def render_video_from_script(
                 brand_tagline="Learn. Build. Laugh. Grow.",
                 scene_index=idx,
                 total_scenes=total_scenes,
-                is_end_screen=(idx == total_scenes),
+                is_end_screen=False,
                 is_rewind_flashback=bool(scene.is_rewind_flashback),
                 anim_fps=anim_fps,
                 scene_photo_path=ai_photo_path,
@@ -329,6 +329,35 @@ def render_video_from_script(
 
             # Free frame JPEG folder immediately to keep disk lean
             shutil.rmtree(frames_dir, ignore_errors=True)
+
+        # Append a dedicated SHORT (2.6s) Axisora Forge brand outro AFTER the final punchline scene
+        # so the last dialogue scene shows its real characters & punchline instead of a static logo!
+        outro_dur = 2.6
+        outro_frames = work_dir / "frames_outro"
+        outro_wav = work_dir / "outro_silent.wav"
+        subprocess.run(
+            ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", f"{outro_dur:.2f}", "-c:a", "pcm_s16le", str(outro_wav)],
+            capture_output=True, check=True, timeout=30,
+        )
+        render_animated_scene_frames(
+            out_dir=outro_frames, width=width, height=height, duration_sec=outro_dur,
+            background_slug="dev-office", character_slug="senior-dev", heading="Axisora Forge",
+            subtitle_text="", line_timings=[], lip_sync_data=[], visual_type="title_card",
+            expression="happy", shot_type="medium", on_screen_text="",
+            series_badge="AXISORA FORGE", brand_tagline="Learn. Build. Laugh. Grow.",
+            scene_index=total_scenes + 1, total_scenes=total_scenes + 1,
+            is_end_screen=True, anim_fps=anim_fps,
+        )
+        outro_mp4 = work_dir / "clip_outro.mp4"
+        _encode_animated_scene_clip(
+            frames_dir=outro_frames, audio_path=outro_wav, duration_sec=outro_dur,
+            out_mp4=outro_mp4, width=width, height=height, fps=fps, anim_fps=anim_fps,
+            video_bitrate=preset["video_bitrate"], camera_direction="zoom_in",
+        )
+        clip_paths.append(outro_mp4)
+        audio_paths.append(outro_wav)
+        cursor_sec += outro_dur
+        shutil.rmtree(outro_frames, ignore_errors=True)
 
         db.commit()
 
@@ -378,7 +407,7 @@ def render_video_from_script(
                 mix_labels.append(f"[sfx{s_i}]")
                 input_idx += 1
 
-            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-14:TP=-1.0:LRA=7,alimiter=limit=0.95[aout]")
+            filter_parts.append(f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=2:normalize=0,loudnorm=I=-13.5:TP=-0.9:LRA=6,alimiter=limit=0.92[aout]")
             mix_res = subprocess.run(
                 ["ffmpeg", "-y", *inputs, "-filter_complex", ";".join(filter_parts), "-map", "[aout]", "-ar", "44100", "-ac", "2", str(final_audio)],
                 capture_output=True, text=True, timeout=120,

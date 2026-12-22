@@ -580,7 +580,8 @@ def generate_script_from_topic(
                 "pause_after_ms": int(item.get("pause_after_ms") or 180),
             })
         joined_text = " ".join(x["text"] for x in dlines) if dlines else ""
-        scene_dialogue = str(sdata.get("dialogue_text") or joined_text or "").strip()
+        # Always prefer actual spoken dialogue lines over visual action summaries!
+        scene_dialogue = joined_text or str(sdata.get("dialogue_text") or "").strip()
         scene = Scene(
             script_id=script.id,
             scene_order=int(sdata.get("scene_order") or idx),

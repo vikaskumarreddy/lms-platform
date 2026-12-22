@@ -347,16 +347,27 @@ def _synthesize_elevenlabs(
         return False
 
 
-def _pick_gemini_voice_name(voice_profile: Optional[VoiceProfile]) -> tuple[str, str]:
+# Explicitly known male characters (prevents ever assigning a female voice like Kore to male devs!)
+MALE_CHARACTER_SLUGS = {
+    "junior-java-dev", "senior-dev", "dba-hero", "cloud-engineer",
+    "eng-student", "interviewer", "angry-compiler", "production-server",
+    "git-conflict", "spring-boot-app",
+}
+
+
+def _pick_gemini_voice_name(voice_profile: Optional[VoiceProfile], character_slug: str = "") -> tuple[str, str]:
+    cslug = (character_slug or "").lower()
     slug = ((voice_profile.slug if voice_profile else "") or "").lower()
     gender = ((voice_profile.gender if voice_profile else "") or "").lower()
-    if gender == "female":
+    if "senior" in cslug or "mentor" in cslug or "dba" in cslug or "lead" in cslug or "senior" in slug or "lead" in slug:
+        return "Charon", "calm deep deadpan senior Indian male tech lead"
+    if "compiler" in cslug or "bot" in cslug or "server" in cslug or "conflict" in cslug:
+        return "Fenrir", "dramatic comedic booming male voice"
+    if "junior" in cslug or "student" in cslug:
+        return "Puck", "expressive young nervous Indian male junior developer"
+    if gender == "female" and cslug not in MALE_CHARACTER_SLUGS:
         return "Kore", "bright natural female Indian developer"
-    if "senior" in slug or "mentor" in slug or "dba" in slug or "lead" in slug:
-        return "Charon", "calm deep deadpan senior Indian tech lead"
-    if "compiler" in slug or "bot" in slug or "server" in slug:
-        return "Fenrir", "dramatic comedic booming voice"
-    return "Puck", "expressive young nervous Indian junior developer"
+    return "Puck", "expressive young Indian male developer"
 
 
 def synthesize_dialogue(
@@ -369,6 +380,7 @@ def synthesize_dialogue(
     emotion: str = "neutral",
     pause_after_ms: int = 200,
     video_id: Optional[int] = None,
+    character_slug: str = "",
 ) -> dict:
     """Synthesize a single dialogue line using REAL expressive AI providers first:
     Gemini TTS (native Telugu acting!) -> ElevenLabs (if key + non-Telugu/configured) -> Edge TTS (te-IN neural) -> espeak-ng.
@@ -412,7 +424,7 @@ def synthesize_dialogue(
 
         # 1. Expressive Gemini TTS (excellent native Telugu acting using existing GEMINI_API_KEY!)
         if not synthesized and gem_key and provider in ("auto", "gemini_tts", "gemini"):
-            g_voice, g_hint = _pick_gemini_voice_name(voice_profile)
+            g_voice, g_hint = _pick_gemini_voice_name(voice_profile, character_slug=character_slug)
             if _synthesize_gemini_tts(spoken_text, gem_key, tmp_norm, voice_name=g_voice, emotion=emotion, speaker_hint=g_hint):
                 provider_used = f"gemini_tts:{g_voice}"
                 synthesized = True
@@ -449,7 +461,7 @@ def synthesize_dialogue(
         "silenceremove=start_periods=1:start_threshold=-40dB:start_silence=0.04:"
         "stop_periods=-1:stop_duration=0.22:stop_threshold=-38dB:stop_silence=0.18,"
         "areverse,silenceremove=start_periods=1:start_threshold=-40dB:start_silence=0.04,areverse,"
-        f"loudnorm=I=-14:TP=-1.0:LRA=7,apad=pad_dur={pad_sec:.3f}"
+        f"loudnorm=I=-13.5:TP=-0.9:LRA=6,apad=pad_dur={pad_sec:.3f}"
     )
     subprocess.run(
         [
@@ -519,6 +531,7 @@ def synthesize_scene_dialogue_lines(
             emotion=emotion,
             pause_after_ms=pause_ms,
             video_id=video_id,
+            character_slug=speaker,
         )
         providers_used.add(meta["provider_used"])
         dur = meta["duration_sec"]
