@@ -190,6 +190,8 @@ class Script(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
+    category: Mapped[Optional["ContentCategory"]] = relationship()
+    series: Mapped[Optional["Series"]] = relationship()
     scenes: Mapped[list["Scene"]] = relationship(
         back_populates="script",
         cascade="all, delete-orphan",

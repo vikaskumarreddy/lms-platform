@@ -68,6 +68,7 @@ class Video(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
+    script: Mapped[Optional["Script"]] = relationship("Script")
     quality_reports: Mapped[list["QualityReport"]] = relationship(
         back_populates="video",
         cascade="all, delete-orphan",
