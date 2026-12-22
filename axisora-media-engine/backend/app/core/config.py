@@ -83,9 +83,12 @@ class Settings(BaseSettings):
     YOUTUBE_CLIENT_SECRET: str = ""
     YOUTUBE_REDIRECT_URI: str = "https://studio.axisoraforge.in/api/publishing/oauth/youtube/callback"
 
-    # Instagram OAuth
+    # Instagram OAuth / Unified Login / Direct System User Token
     INSTAGRAM_APP_ID: str = ""
     INSTAGRAM_APP_SECRET: str = ""
+    INSTAGRAM_CONFIG_ID: str = ""
+    INSTAGRAM_ACCESS_TOKEN: str = ""
+    INSTAGRAM_BUSINESS_ACCOUNT_ID: str = ""
     INSTAGRAM_REDIRECT_URI: str = "https://studio.axisoraforge.in/api/publishing/oauth/instagram/callback"
     INSTAGRAM_GRAPH_VERSION: str = "v21.0"
 

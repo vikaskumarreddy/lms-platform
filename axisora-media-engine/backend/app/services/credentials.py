@@ -22,9 +22,12 @@ CREDENTIAL_SCHEMA: list[dict[str, Any]] = [
     {"group": "youtube", "group_label": "YouTube Data API v3", "key": "YOUTUBE_CLIENT_ID", "label": "Client ID", "secret": False, "placeholder": "123456-abc.apps.googleusercontent.com"},
     {"group": "youtube", "group_label": "YouTube Data API v3", "key": "YOUTUBE_CLIENT_SECRET", "label": "Client Secret", "secret": True, "placeholder": "GOCSPX-..."},
     {"group": "youtube", "group_label": "YouTube Data API v3", "key": "YOUTUBE_REDIRECT_URI", "label": "OAuth Redirect URI", "secret": False, "placeholder": "https://studio.axisoraforge.in/api/publishing/oauth/youtube/callback"},
-    # --- Instagram Graph API ---
-    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_APP_ID", "label": "Meta App ID", "secret": False, "placeholder": "123456789012345"},
-    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_APP_SECRET", "label": "Meta App Secret", "secret": True, "placeholder": "Meta App Secret"},
+    # --- Instagram Graph API (Unified Login / Direct Token) ---
+    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_ACCESS_TOKEN", "label": "Access Token (System User / Unified Login Token — Fastest!)", "secret": True, "placeholder": "EAA... (generated from Meta Business Suite / App Dashboard)"},
+    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_CONFIG_ID", "label": "Unified Login Configuration ID (config_id)", "secret": False, "placeholder": "e.g., 1234567890123456"},
+    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_BUSINESS_ACCOUNT_ID", "label": "Instagram Business Account ID (Optional — Auto-discovered)", "secret": False, "placeholder": "17841400000000000"},
+    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_APP_ID", "label": "Meta App ID (Optional — for Unified Login Redirect)", "secret": False, "placeholder": "123456789012345"},
+    {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_APP_SECRET", "label": "Meta App Secret (Optional — for OAuth Code Exchange)", "secret": True, "placeholder": "Meta App Secret"},
     {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_REDIRECT_URI", "label": "OAuth Redirect URI", "secret": False, "placeholder": "https://studio.axisoraforge.in/api/publishing/oauth/instagram/callback"},
     {"group": "instagram", "group_label": "Instagram Graph API (Reels)", "key": "INSTAGRAM_GRAPH_VERSION", "label": "Graph API Version", "secret": False, "placeholder": "v21.0"},
     # --- AI Providers ---

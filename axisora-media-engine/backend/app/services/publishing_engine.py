@@ -148,13 +148,25 @@ def _refresh_youtube_token(db: Session, acct: PlatformAccount) -> str:
 def build_instagram_oauth_url(state: str, db: Optional[Session] = None) -> dict:
     ig_id = get_credential(db, "INSTAGRAM_APP_ID")
     ig_sec = get_credential(db, "INSTAGRAM_APP_SECRET")
+    ig_cfg = get_credential(db, "INSTAGRAM_CONFIG_ID")
     ig_redir = get_credential(db, "INSTAGRAM_REDIRECT_URI", settings.INSTAGRAM_REDIRECT_URI)
     ig_ver = get_credential(db, "INSTAGRAM_GRAPH_VERSION", settings.INSTAGRAM_GRAPH_VERSION)
+    # Modern Meta Unified Login (Facebook Login for Business) uses config_id instead of raw scope lists
+    if ig_id and ig_cfg:
+        params = {
+            "client_id": ig_id,
+            "redirect_uri": ig_redir,
+            "config_id": ig_cfg,
+            "response_type": "code",
+            "override_default_response_type": "true",
+            "state": state,
+        }
+        return {"configured": True, "auth_url": f"https://www.facebook.com/{ig_ver}/dialog/oauth?{urlencode(params)}"}
     if not ig_id or not ig_sec:
         return {
             "configured": False,
             "auth_url": None,
-            "message": "Enter INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET in Settings → Credentials (stored encrypted in PostgreSQL).",
+            "message": "Paste your INSTAGRAM_ACCESS_TOKEN right here in Publishing Studio (recommended for Meta Unified Login), OR add INSTAGRAM_APP_ID + INSTAGRAM_CONFIG_ID in Settings → Account & API Credentials.",
         }
     params = {
         "client_id": ig_id,
@@ -166,15 +178,116 @@ def build_instagram_oauth_url(state: str, db: Optional[Session] = None) -> dict:
     return {"configured": True, "auth_url": f"https://www.facebook.com/{ig_ver}/dialog/oauth?{urlencode(params)}"}
 
 
+def _discover_instagram_account(client: httpx.Client, ver: str, token: str, override_id: str = "") -> tuple[str, str]:
+    """Discover Instagram Professional/Business Account ID + @username across:
+    1) Meta Unified Login (System User): /me/assigned_instagram_accounts
+    2) Explicit override account ID: /{ig_id}?fields=id,username
+    3) Legacy Facebook Page link: /me/accounts?fields=instagram_business_account{id,username}
+    4) Direct Instagram Graph host: graph.instagram.com/me?fields=id,username
+    """
+    errors: list[str] = []
+
+    if override_id:
+        try:
+            r = client.get(f"https://graph.facebook.com/{ver}/{override_id}", params={"fields": "id,username,name", "access_token": token})
+            if r.status_code == 200:
+                d = r.json()
+                return str(d["id"]), f"@{d.get('username') or d.get('name') or d['id']}"
+            errors.append(f"id lookup HTTP {r.status_code}")
+        except Exception as exc:
+            errors.append(f"id lookup: {exc}")
+
+    # 1. Unified Login endpoint (no Facebook Page required!)
+    try:
+        r = client.get(f"https://graph.facebook.com/{ver}/me/assigned_instagram_accounts", params={"fields": "id,username,name", "access_token": token})
+        if r.status_code == 200:
+            items = r.json().get("data") or []
+            if items:
+                it = items[0]
+                return str(it["id"]), f"@{it.get('username') or it.get('name') or it['id']}"
+        else:
+            errors.append(f"assigned_instagram_accounts HTTP {r.status_code}")
+    except Exception as exc:
+        errors.append(f"assigned_instagram_accounts: {exc}")
+
+    # 2. Legacy Facebook Page linked IG business account
+    try:
+        r = client.get(f"https://graph.facebook.com/{ver}/me/accounts", params={"fields": "id,name,instagram_business_account{id,username}", "access_token": token})
+        if r.status_code == 200:
+            for page in r.json().get("data") or []:
+                iba = page.get("instagram_business_account")
+                if iba and iba.get("id"):
+                    return str(iba["id"]), f"@{iba.get('username', 'instagram')}"
+        else:
+            errors.append(f"me/accounts HTTP {r.status_code}")
+    except Exception as exc:
+        errors.append(f"me/accounts: {exc}")
+
+    # 3. Direct Instagram User Token host (graph.instagram.com)
+    try:
+        r = client.get(f"https://graph.instagram.com/{ver}/me", params={"fields": "id,username", "access_token": token})
+        if r.status_code == 200 and r.json().get("id"):
+            d = r.json()
+            return str(d["id"]), f"@{d.get('username', d['id'])}"
+        errors.append(f"graph.instagram.com HTTP {r.status_code}")
+    except Exception as exc:
+        errors.append(f"graph.instagram.com: {exc}")
+
+    raise RuntimeError(
+        "Could not discover an Instagram Professional/Business account from this token "
+        f"({'; '.join(errors)}). Ensure the token has instagram_basic & instagram_content_publish permissions, "
+        "or enter the Instagram Business Account ID manually."
+    )
+
+
+def connect_instagram_with_token(
+    db: Session,
+    access_token: str,
+    account_id_override: str = "",
+    config_id: str = "",
+) -> PlatformAccount:
+    """Connect Instagram directly via Meta Unified Login / Business Integration System User Access Token."""
+    from app.services.credentials import save_credentials
+
+    token = (access_token or "").strip()
+    if not token:
+        raise ValueError("Instagram access token is required.")
+    ver = get_credential(db, "INSTAGRAM_GRAPH_VERSION", settings.INSTAGRAM_GRAPH_VERSION)
+    ov_id = (account_id_override or get_credential(db, "INSTAGRAM_BUSINESS_ACCOUNT_ID") or "").strip()
+
+    with httpx.Client(timeout=20.0) as client:
+        ig_id, ig_name = _discover_instagram_account(client, ver, token, override_id=ov_id)
+
+    # Save encrypted token + optional config_id into credential vault too
+    to_save = {"INSTAGRAM_ACCESS_TOKEN": token, "INSTAGRAM_BUSINESS_ACCOUNT_ID": ig_id}
+    if config_id and config_id.strip():
+        to_save["INSTAGRAM_CONFIG_ID"] = config_id.strip()
+    save_credentials(db, to_save)
+
+    acct = db.query(PlatformAccount).filter(PlatformAccount.platform == "instagram", PlatformAccount.external_account_id == ig_id).first()
+    if not acct:
+        acct = PlatformAccount(platform="instagram", external_account_id=ig_id)
+        db.add(acct)
+    acct.account_name = ig_name
+    acct.access_token_enc = encrypt_secret(token)
+    # System User tokens from Unified Login are long-lived/non-expiring; track 60-day review check
+    acct.token_expires_at = datetime.now(timezone.utc) + timedelta(days=60)
+    acct.scopes = ["instagram_basic", "instagram_content_publish", "unified_login_token"]
+    acct.status = "connected"
+    acct.last_error = ""
+    db.commit()
+    db.refresh(acct)
+    return acct
+
+
 def exchange_instagram_code(db: Session, code: str) -> PlatformAccount:
     ig_app_id = get_credential(db, "INSTAGRAM_APP_ID")
     ig_app_sec = get_credential(db, "INSTAGRAM_APP_SECRET")
     ig_redir = get_credential(db, "INSTAGRAM_REDIRECT_URI", settings.INSTAGRAM_REDIRECT_URI)
     if not ig_app_id or not ig_app_sec:
-        raise RuntimeError("Instagram App credentials are not configured in Settings → Credentials.")
+        raise RuntimeError("Instagram App ID & Secret are not configured. You can connect directly using your Access Token in Publishing Studio instead!")
     ver = get_credential(db, "INSTAGRAM_GRAPH_VERSION", settings.INSTAGRAM_GRAPH_VERSION)
     with httpx.Client(timeout=20.0) as client:
-        # Short-lived user token
         r1 = client.get(
             f"https://graph.facebook.com/{ver}/oauth/access_token",
             params={
@@ -187,38 +300,27 @@ def exchange_instagram_code(db: Session, code: str) -> PlatformAccount:
         r1.raise_for_status()
         short_tok = r1.json()["access_token"]
 
-        # Exchange for long-lived token (60 days)
-        r2 = client.get(
-            f"https://graph.facebook.com/{ver}/oauth/access_token",
-            params={
-                "grant_type": "fb_exchange_token",
-                "client_id": ig_app_id,
-                "client_secret": ig_app_sec,
-                "fb_exchange_token": short_tok,
-            },
-        )
-        r2.raise_for_status()
-        long_data = r2.json()
-        long_tok = long_data["access_token"]
-        expires_in = int(long_data.get("expires_in", 60 * 86400))
+        # Exchange for long-lived token when supported (System User tokens already come long-lived!)
+        long_tok = short_tok
+        expires_in = 60 * 86400
+        try:
+            r2 = client.get(
+                f"https://graph.facebook.com/{ver}/oauth/access_token",
+                params={
+                    "grant_type": "fb_exchange_token",
+                    "client_id": ig_app_id,
+                    "client_secret": ig_app_sec,
+                    "fb_exchange_token": short_tok,
+                },
+            )
+            if r2.status_code == 200 and r2.json().get("access_token"):
+                long_data = r2.json()
+                long_tok = long_data["access_token"]
+                expires_in = int(long_data.get("expires_in", 60 * 86400))
+        except Exception:
+            pass
 
-        # Discover linked Instagram Business account via Pages
-        pages_resp = client.get(
-            f"https://graph.facebook.com/{ver}/me/accounts",
-            params={"fields": "id,name,instagram_business_account{id,username}", "access_token": long_tok},
-        )
-        pages_resp.raise_for_status()
-        ig_id = ""
-        ig_name = "Instagram Professional Account"
-        for page in pages_resp.json().get("data", []):
-            iba = page.get("instagram_business_account")
-            if iba and iba.get("id"):
-                ig_id = iba["id"]
-                ig_name = f"@{iba.get('username', 'instagram')}"
-                break
-
-        if not ig_id:
-            raise RuntimeError("No linked Instagram Professional/Business account found on your Meta Pages.")
+        ig_id, ig_name = _discover_instagram_account(client, ver, long_tok, override_id=get_credential(db, "INSTAGRAM_BUSINESS_ACCOUNT_ID"))
 
     acct = db.query(PlatformAccount).filter(PlatformAccount.platform == "instagram", PlatformAccount.external_account_id == ig_id).first()
     if not acct:

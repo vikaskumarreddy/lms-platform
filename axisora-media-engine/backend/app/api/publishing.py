@@ -18,6 +18,7 @@ from app.services.credentials import get_credential
 from app.services.publishing_engine import (
     build_instagram_oauth_url,
     build_youtube_oauth_url,
+    connect_instagram_with_token,
     enqueue_publishing_job,
     exchange_instagram_code,
     exchange_youtube_code,
@@ -79,14 +80,42 @@ def _serialize_job(j: PublishingJob) -> dict:
     }
 
 
+class ConnectInstagramTokenReq(BaseModel):
+    access_token: str = ""
+    account_id: str = ""
+    config_id: str = ""
+
+
 @router.get("/accounts")
 def list_accounts(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     accounts = [_serialize_account(a) for a in db.query(PlatformAccount).order_by(PlatformAccount.platform).all()]
+    ig_token = bool(get_credential(db, "INSTAGRAM_ACCESS_TOKEN"))
+    ig_cfg = bool(get_credential(db, "INSTAGRAM_CONFIG_ID"))
+    ig_app = bool(get_credential(db, "INSTAGRAM_APP_ID"))
+    ig_sec = bool(get_credential(db, "INSTAGRAM_APP_SECRET"))
     return {
         "accounts": accounts,
         "youtube_oauth_configured": bool(get_credential(db, "YOUTUBE_CLIENT_ID") and get_credential(db, "YOUTUBE_CLIENT_SECRET")),
-        "instagram_oauth_configured": bool(get_credential(db, "INSTAGRAM_APP_ID") and get_credential(db, "INSTAGRAM_APP_SECRET")),
+        "instagram_oauth_configured": bool(ig_token or (ig_app and (ig_cfg or ig_sec))),
+        "instagram_token_configured": ig_token,
+        "instagram_config_id_set": ig_cfg,
     }
+
+
+@router.post("/instagram/connect-token")
+def connect_instagram_token(
+    body: ConnectInstagramTokenReq,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin")),
+):
+    token = (body.access_token or get_credential(db, "INSTAGRAM_ACCESS_TOKEN") or "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Paste your Meta / Instagram Access Token first.")
+    try:
+        acct = connect_instagram_with_token(db, access_token=token, account_id_override=body.account_id, config_id=body.config_id)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"connected": True, "account": _serialize_account(acct)}
 
 
 @router.get("/oauth/{platform}/start")

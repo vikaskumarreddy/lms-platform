@@ -1,18 +1,19 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ToastService } from '../core/toast.service';
 
 @Component({
   selector: 'app-publishing',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <div class="page-header">
       <div>
         <h1 class="page-title">Publishing Studio</h1>
-        <p class="page-desc">Official YouTube Data API v3 &amp; Instagram Graph API publishing with OAuth authorization and idempotent duplicate protection.</p>
+        <p class="page-desc">Official YouTube Data API v3 &amp; Instagram Graph API (Unified Login Token / config_id) publishing with idempotent duplicate protection.</p>
       </div>
       <button class="btn btn-sm" (click)="load()">⟳ Refresh</button>
     </div>
@@ -42,20 +43,33 @@ import { ToastService } from '../core/toast.service';
         <div class="card-header">
           <div>
             <div class="card-title">Instagram Graph API (Reels)</div>
-            <div class="card-subtitle">Eligible Professional/Business account linked to a Facebook Page</div>
+            <div class="card-subtitle">Meta Unified Login — connect directly with Access Token &amp; Configuration ID</div>
           </div>
           <span class="badge" [class.badge-success]="igConfigured()" [class.badge-warn]="!igConfigured()">
-            {{ igConfigured() ? 'OAuth Ready' : 'Credentials Missing' }}
+            {{ igConfigured() ? 'Ready' : 'Token Needed' }}
           </span>
         </div>
-        <div class="alert-box info" *ngIf="!igConfigured()">
-          Add <code>INSTAGRAM_APP_ID</code> and <code>INSTAGRAM_APP_SECRET</code> in <a routerLink="/settings">Settings → Account &amp; API Credentials</a> plus an HTTPS video URL (S3 or reverse proxy).
-        </div>
         <div class="acct-row" *ngFor="let a of accountsBy('instagram')">
-          <div><strong>{{ a.account_name }}</strong><div class="text-faint mono" style="font-size:11px">Token exp: {{ a.token_expires_at | date:'shortDate' }}</div></div>
+          <div><strong>{{ a.account_name }}</strong><div class="text-faint mono" style="font-size:11px">ID: {{ a.external_account_id }} · Check: {{ a.token_expires_at | date:'shortDate' }}</div></div>
           <span class="badge" [class.badge-success]="a.status === 'connected'" [class.badge-danger]="a.status !== 'connected'">{{ a.status }}</span>
         </div>
-        <button class="btn btn-cyan btn-sm mt-2" (click)="connectOAuth('instagram')">Connect Instagram Account</button>
+
+        <div class="ig-token-box">
+          <div class="text-faint" style="font-size:11.5px; margin-bottom:6px">
+            <strong>Direct Token Connect (Meta Unified Login):</strong> Paste your System User / long-lived token below — we verify it live and auto-discover your IG Professional Account ID.
+          </div>
+          <input class="input" type="password" placeholder="Access Token (EAA...)" [(ngModel)]="igToken" style="margin-bottom:6px; width:100%" />
+          <div class="ig-row">
+            <input class="input" type="text" placeholder="Configuration ID (config_id, optional)" [(ngModel)]="igConfigId" />
+            <input class="input" type="text" placeholder="IG Account ID (optional)" [(ngModel)]="igAccountId" />
+          </div>
+          <div class="btn-row mt-2">
+            <button class="btn btn-cyan btn-sm" [disabled]="igConnecting()" (click)="connectIgToken()">
+              {{ igConnecting() ? 'Verifying…' : 'Connect with Token' }}
+            </button>
+            <button class="btn btn-sm" (click)="connectOAuth('instagram')">Unified Login Redirect</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -104,6 +118,8 @@ import { ToastService } from '../core/toast.service';
   `,
   styles: [`
     .acct-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-soft); margin-top: 8px; }
+    .ig-token-box { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--surface-soft); border: 1px solid var(--border); }
+    .ig-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   `]
 })
 export class PublishingComponent implements OnInit {
@@ -114,6 +130,11 @@ export class PublishingComponent implements OnInit {
   jobs = signal<any[]>([]);
   ytConfigured = signal(false);
   igConfigured = signal(false);
+  igConnecting = signal(false);
+
+  igToken = '';
+  igConfigId = '';
+  igAccountId = '';
 
   ngOnInit() {
     this.load();
@@ -132,12 +153,36 @@ export class PublishingComponent implements OnInit {
     return this.accounts().filter((a) => a.platform === p);
   }
 
+  connectIgToken() {
+    if (!this.igToken.trim() && !this.igConfigured()) {
+      this.toast.show('Paste your Meta Access Token (EAA...) first', 'warning');
+      return;
+    }
+    this.igConnecting.set(true);
+    this.http.post<any>('/api/publishing/instagram/connect-token', {
+      access_token: this.igToken.trim(),
+      config_id: this.igConfigId.trim(),
+      account_id: this.igAccountId.trim(),
+    }).subscribe({
+      next: (res) => {
+        this.igConnecting.set(false);
+        this.igToken = '';
+        this.toast.show(`Connected Instagram: ${res.account.account_name}`, 'success');
+        this.load();
+      },
+      error: (err) => {
+        this.igConnecting.set(false);
+        this.toast.show(err?.error?.detail || 'Failed to verify Instagram token', 'danger', 8000);
+      },
+    });
+  }
+
   connectOAuth(platform: string) {
     this.http.get<any>(`/api/publishing/oauth/${platform}/start`).subscribe((res) => {
       if (res.configured && res.auth_url) {
         window.location.href = res.auth_url;
       } else {
-        this.toast.show(res.message || `Configure ${platform} OAuth credentials first`, 'warning', 7000);
+        this.toast.show(res.message || `Configure ${platform} credentials first`, 'warning', 7000);
       }
     });
   }
