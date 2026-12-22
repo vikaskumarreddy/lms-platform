@@ -312,6 +312,23 @@ def enqueue_publishing_job(
     return job, True
 
 
+def _sanitize_youtube_text(text: str, max_bytes: int = 4900, max_chars: int = 4900) -> str:
+    """YouTube Data API v3 strictly forbids '<' and '>' in title/description and enforces UTF-8 byte limits."""
+    import re
+    s = str(text or "")
+    # Strip disallowed ASCII control chars (keep \n and \t)
+    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", s)
+    # Replace angle brackets cleanly so developer placeholders like <filename> stay readable
+    s = s.replace("<<<<<<<", "[[conflict start]]").replace(">>>>>>>", "[[conflict end]]")
+    s = s.replace("<", "[").replace(">", "]")
+    s = s[:max_chars]
+    # Trim safely to UTF-8 byte budget (Telugu Unicode chars take 3 bytes each!)
+    encoded = s.encode("utf-8")
+    if len(encoded) > max_bytes:
+        s = encoded[:max_bytes].decode("utf-8", errors="ignore")
+    return s.strip()
+
+
 def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: PlatformAccount) -> dict:
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
@@ -332,9 +349,18 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
     storage = get_storage()
     local_mp4 = storage.get_local_path(video.video_storage_key)
 
-    desc_full = job.description
+    desc_full = job.description or ""
     if job.hashtags:
         desc_full = f"{desc_full}\n\n{' '.join(job.hashtags)}"
+    safe_title = _sanitize_youtube_text(job.title, max_bytes=100, max_chars=98) or "Axisora Forge Tech Short"
+    safe_desc = _sanitize_youtube_text(desc_full, max_bytes=4900, max_chars=4900)
+    safe_tags: list[str] = []
+    tags_total = 0
+    for t in (job.tags or [])[:30]:
+        st = _sanitize_youtube_text(str(t).lstrip("#"), max_bytes=60, max_chars=40)
+        if st and tags_total + len(st) + 1 <= 480:
+            safe_tags.append(st)
+            tags_total += len(st) + 1
 
     status_body: dict = {"privacyStatus": job.privacy_status, "selfDeclaredMadeForKids": False}
     if job.scheduled_for and job.scheduled_for > datetime.now(timezone.utc) + timedelta(minutes=5):
@@ -343,9 +369,9 @@ def _publish_youtube_real(db: Session, job: PublishingJob, video: Video, acct: P
 
     body = {
         "snippet": {
-            "title": job.title[:100],
-            "description": desc_full[:5000],
-            "tags": job.tags[:30],
+            "title": safe_title,
+            "description": safe_desc,
+            "tags": safe_tags,
             "categoryId": "28",  # Science & Technology
             "defaultLanguage": "en-IN",
         },

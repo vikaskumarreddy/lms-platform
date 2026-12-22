@@ -36,6 +36,7 @@ CORE STORYTELLING & COMEDY QUALITY BAR (WRITE LIKE A HIT SHORT FILM, NOT A SLIDE
    - **Scene 6 (Punchline + CTA):** Memorable sitcom punchline + quick call-to-action BEFORE the brief outro.
 5. **STRICT RULES:**
    - **NEVER** include third-party URLs, website names, blog links, or copyrighted memes in prompts, `visual_instructions`, or dialogue.
+   - **NEVER** use `<` or `>` characters in `metadata_pack.youtube_title` or `metadata_pack.description` (YouTube Data API rejects them with `invalidDescription`; use `[filename]` or `my-branch` instead!).
    - **NEVER** splice unrelated RSS headlines into a comedy plot.
    - `code_snippet`: 3–5 SHORT, complete, untruncated lines only (readable on a phone screen).
    - Return strictly valid JSON matching the exact schema requested.
