@@ -172,7 +172,7 @@ export class PublishingComponent implements OnInit {
       },
       error: (err) => {
         this.igConnecting.set(false);
-        this.toast.show(err?.error?.detail || 'Failed to verify Instagram token', 'danger', 8000);
+        this.toast.show(err?.error?.detail || 'Failed to verify Instagram token', 'error', 8000);
       },
     });
   }
