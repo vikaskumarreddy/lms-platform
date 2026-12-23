@@ -44,7 +44,7 @@ services:
       APP_DOMAIN: studio.axisoraforge.in
       API_PUBLIC_URL: https://studio.axisoraforge.in
       FRONTEND_PUBLIC_URL: https://studio.axisoraforge.in
-    command: ["rq", "worker", "default", "jobs", "render", "publishing", "research", "analytics", "audio", "qa", "--url", "${REDIS_URL}"]
+    command: ["python", "-m", "app.workers.worker", "default", "jobs", "render", "publishing", "research", "analytics", "audio", "qa"]
     volumes:
       - studio_media:/data/media
       - studio_tmp:/data/tmp
