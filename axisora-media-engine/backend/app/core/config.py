@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://redis:6379/0"
     WORKER_CONCURRENCY: int = 2
     RENDER_WORKER_CONCURRENCY: int = 1
+    SCHEDULER_ENABLED: bool = True
+    SCHEDULER_INTERVAL_SEC: int = 30
 
     # Storage
     STORAGE_BACKEND: str = "local"

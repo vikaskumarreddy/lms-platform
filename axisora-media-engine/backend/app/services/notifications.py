@@ -18,8 +18,10 @@ def create_notification(
     category: str = "system",
     meta: Optional[dict[str, Any]] = None,
     dispatch_webhook: bool = True,
+    account_id: Optional[int] = None,
 ) -> Notification:
     note = Notification(
+        account_id=account_id,
         level=level,
         title=title[:200],
         message=message,

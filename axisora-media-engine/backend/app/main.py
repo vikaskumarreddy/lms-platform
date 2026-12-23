@@ -29,6 +29,7 @@ from app.core.database import engine
 from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimitMiddleware
 from app.core.redis_client import check_redis_health
+from app.services.scheduler import start_scheduler, stop_scheduler
 
 configure_logging()
 logger = logging.getLogger(__name__)
@@ -37,8 +38,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     logger.info("Axisora Forge Media Engine API starting (env=%s)", settings.APP_ENV)
-    yield
-    logger.info("Axisora Forge Media Engine API shutting down")
+    start_scheduler()
+    try:
+        yield
+    finally:
+        stop_scheduler()
+        logger.info("Axisora Forge Media Engine API shutting down")
 
 
 app = FastAPI(

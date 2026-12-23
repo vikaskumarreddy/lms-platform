@@ -802,6 +802,7 @@ def generate_script_from_topic(
     preferred_provider: str = "auto",
     created_by: str = "content_engine",
     user_feedback: str = "",
+    user_id: Optional[int] = None,
 ) -> Script:
     category = db.query(ContentCategory).filter(ContentCategory.id == topic.category_id).first() if topic.category_id else None
     series = None
@@ -835,6 +836,7 @@ def generate_script_from_topic(
         system_prompt=active_sys_prompt,
         preferred_provider=preferred_provider,
         operation="script_generation",
+        user_id=user_id,
     )
 
     # Guard against lazy 3-scene LLM outputs: auto-retry ONCE demanding all 6 detailed scenes!
@@ -853,6 +855,7 @@ def generate_script_from_topic(
             system_prompt=active_sys_prompt,
             preferred_provider=preferred_provider,
             operation="script_generation_retry",
+            user_id=user_id,
         )
         if parsed2 and len(parsed2.get("scenes") or []) >= len(parsed.get("scenes") or []):
             parsed, ai_res = parsed2, ai_res2

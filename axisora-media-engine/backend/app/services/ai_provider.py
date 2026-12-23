@@ -206,26 +206,27 @@ def generate_structured_json(
     preferred_provider: str = "auto",
     operation: str = "script_generation",
     script_id: Optional[int] = None,
+    user_id: Optional[int] = None,
 ) -> tuple[Optional[dict[str, Any]], AIProviderResult]:
     """Call configured AI providers in priority order respecting INR budget caps.
     Returns (parsed_json_or_none, result_meta). If no external LLM succeeds, returns (None, template_result).
     """
-    choice = (preferred_provider or get_credential(db, "DEFAULT_AI_PROVIDER", "auto") or "auto").lower()
+    choice = (preferred_provider or get_credential(db, "DEFAULT_AI_PROVIDER", "auto", user_id=user_id) or "auto").lower()
     order: list[str]
     if choice != "auto":
         order = [choice]
     else:
         order = ["gemini", "groq", "ollama", "openai"]
 
-    gem_key = get_credential(db, "GEMINI_API_KEY")
-    gem_model = get_credential(db, "GEMINI_MODEL", settings.GEMINI_MODEL)
-    groq_key = get_credential(db, "GROQ_API_KEY")
-    groq_model = get_credential(db, "GROQ_MODEL", settings.GROQ_MODEL)
-    ollama_url = get_credential(db, "OLLAMA_BASE_URL")
-    ollama_model = get_credential(db, "OLLAMA_MODEL", settings.OLLAMA_MODEL)
-    oai_key = get_credential(db, "OPENAI_API_KEY")
-    oai_url = get_credential(db, "OPENAI_BASE_URL", settings.OPENAI_BASE_URL)
-    oai_model = get_credential(db, "OPENAI_MODEL", settings.OPENAI_MODEL)
+    gem_key = get_credential(db, "GEMINI_API_KEY", user_id=user_id)
+    gem_model = get_credential(db, "GEMINI_MODEL", settings.GEMINI_MODEL, user_id=user_id)
+    groq_key = get_credential(db, "GROQ_API_KEY", user_id=user_id)
+    groq_model = get_credential(db, "GROQ_MODEL", settings.GROQ_MODEL, user_id=user_id)
+    ollama_url = get_credential(db, "OLLAMA_BASE_URL", user_id=user_id)
+    ollama_model = get_credential(db, "OLLAMA_MODEL", settings.OLLAMA_MODEL, user_id=user_id)
+    oai_key = get_credential(db, "OPENAI_API_KEY", user_id=user_id)
+    oai_url = get_credential(db, "OPENAI_BASE_URL", settings.OPENAI_BASE_URL, user_id=user_id)
+    oai_model = get_credential(db, "OPENAI_MODEL", settings.OPENAI_MODEL, user_id=user_id)
 
     last_error = ""
     for name in order:

@@ -141,7 +141,111 @@ def job_collect_analytics(exec_id: Optional[int] = None, build_weekly: bool = Fa
         db.close()
 
 
-def job_daily_autonomous_pipeline(exec_id: Optional[int] = None, format_preset: str = "reels_9x16") -> dict:
+def job_run_scheduled_track(
+    exec_id: Optional[int],
+    account_id: int,
+    user_id: int,
+    series_id: int,
+    topic_id: int,
+    language: str = "telugu-english",
+    duration_sec: int = 55,
+    format_preset: str = "reels_9x16",
+    include_bgm: bool = True,
+) -> dict:
+    """Scheduled IST daily track job: generate script -> render video -> QA -> Awaiting Approval."""
+    from app.models.content import Series
+    from app.services.video_engine import FORMAT_PRESETS
+
+    db = SessionLocal()
+    try:
+        _mark_exec(db, exec_id, "running")
+        budget = get_budget_summary(db)
+        if budget["is_paused"]:
+            msg = f"Scheduled track paused: monthly spend ₹{budget['monthly_spend_inr']:.2f} hit cap ₹{budget['monthly_limit_inr']:.2f}."
+            create_notification(db, "Scheduled Track Paused (Budget)", msg, level="error", category="budget", account_id=account_id)
+            _mark_exec(db, exec_id, "failed", error=msg)
+            return {"paused": True, "reason": msg}
+
+        series = db.query(Series).filter(Series.id == series_id, Series.account_id == account_id).first()
+        topic = db.query(Topic).filter(Topic.id == topic_id, Topic.account_id == account_id).first()
+        if not series or not topic:
+            raise ValueError(f"Series #{series_id} or Topic #{topic_id} not found for account #{account_id}")
+
+        script = generate_script_from_topic(
+            db=db,
+            topic=topic,
+            series_id=series.id,
+            language=language,
+            target_duration_sec=duration_sec,
+            created_by="scheduler",
+            user_id=user_id,
+        )
+        preset = FORMAT_PRESETS.get(format_preset, FORMAT_PRESETS["reels_9x16"])
+        video = Video(
+            account_id=account_id,
+            script_id=script.id,
+            title=script.title,
+            format_preset=format_preset,
+            width=preset["width"],
+            height=preset["height"],
+            fps=preset["fps"],
+            status="Generating",
+            approval_status="Pending Review",
+            render_stage="Scheduled render started",
+            metadata_pack=script.metadata_pack or {},
+        )
+        db.add(video)
+        db.commit()
+        db.refresh(video)
+
+        rendered = render_video_from_script(
+            db,
+            script,
+            format_preset=format_preset,
+            existing_video=video,
+            include_bgm=include_bgm,
+        )
+        res = {
+            "series_slug": series.slug,
+            "topic_id": topic.id,
+            "script_id": script.id,
+            "script_provider": script.ai_provider_used,
+            "video_id": rendered.id,
+            "status": rendered.status,
+            "approval_status": rendered.approval_status,
+            "qa_score": rendered.qa_score,
+            "qa_passed": rendered.qa_passed,
+            "duration_sec": rendered.duration_sec,
+            "note": "Approval-First enabled: review & approve in Video Studio before publishing.",
+        }
+        _mark_exec(db, exec_id, "succeeded", result=res)
+        create_notification(
+            db,
+            f"Scheduled Video Ready: {series.name}",
+            f"{rendered.title} (QA {rendered.qa_score:.0f}/100) is ready for your approval in Video Studio.",
+            level="success" if rendered.qa_passed else "warning",
+            category="qa",
+            meta=res,
+            account_id=account_id,
+        )
+        return res
+    except Exception as exc:
+        logger.exception("Scheduled track job failed (series=%s, topic=%s)", series_id, topic_id)
+        _mark_exec(db, exec_id, "failed", error=str(exc))
+        create_notification(
+            db,
+            "Scheduled Track Render Failed",
+            f"Topic #{topic_id} failed during scheduled run: {str(exc)[:220]}",
+            level="error",
+            category="system",
+            account_id=account_id,
+        )
+        raise
+    finally:
+        db.close()
+
+
+def job_daily_autonomous_pipeline(exec_id: Optional[int] = None, format_preset: str = "reels_9x16", account_id: Optional[int] = None, user_id: Optional[int] = None) -> dict:
     """Coordinate morning-to-publish daily pipeline respecting the ₹1,000/month hard cap."""
     db = SessionLocal()
     try:
@@ -149,7 +253,7 @@ def job_daily_autonomous_pipeline(exec_id: Optional[int] = None, format_preset: 
         budget = get_budget_summary(db)
         if budget["is_paused"]:
             msg = f"Autonomous pipeline paused: monthly spend ₹{budget['monthly_spend_inr']:.2f} reached cap ₹{budget['monthly_limit_inr']:.2f}."
-            create_notification(db, "Pipeline Paused (Budget)", msg, level="error", category="budget")
+            create_notification(db, "Pipeline Paused (Budget)", msg, level="error", category="budget", account_id=account_id)
             _mark_exec(db, exec_id, "failed", error=msg)
             return {"paused": True, "reason": msg}
 
@@ -157,10 +261,11 @@ def job_daily_autonomous_pipeline(exec_id: Optional[int] = None, format_preset: 
         research_res = run_research_cycle(db, max_per_source=6, learning_boosts=boosts)
 
         # Pick top approved or highest-scored non-duplicate discovered topic
+        tq = db.query(Topic).filter(Topic.status.in_(["approved", "discovered"]))
+        if account_id is not None:
+            tq = tq.filter(Topic.account_id == account_id)
         topic = (
-            db.query(Topic)
-            .filter(Topic.status.in_(["approved", "discovered"]))
-            .order_by((Topic.status == "approved").desc(), Topic.score_total.desc())
+            tq.order_by((Topic.status == "approved").desc(), Topic.score_total.desc())
             .first()
         )
         if not topic:
@@ -168,7 +273,7 @@ def job_daily_autonomous_pipeline(exec_id: Optional[int] = None, format_preset: 
             _mark_exec(db, exec_id, "succeeded", result=res)
             return res
 
-        script = generate_script_from_topic(db, topic, created_by="daily_pipeline")
+        script = generate_script_from_topic(db, topic, created_by="daily_pipeline", user_id=user_id)
         video = render_video_from_script(db, script, format_preset=format_preset)
 
         # APPROVAL-FIRST LOCK: Never auto-queue publishing. Leave QA-passed videos in 'Awaiting Approval'.

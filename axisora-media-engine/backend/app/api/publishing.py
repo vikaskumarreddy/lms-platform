@@ -226,8 +226,14 @@ def create_job(
 
 
 @router.post("/jobs/{job_id}/execute")
-def run_job_now(job_id: int, async_mode: bool = False, db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
-    job = db.query(PublishingJob).filter(PublishingJob.id == job_id).first()
+def run_job_now(
+    job_id: int,
+    async_mode: bool = False,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin")),
+    acct: Account = Depends(get_active_account),
+):
+    job = db.query(PublishingJob).filter(PublishingJob.id == job_id, PublishingJob.account_id == acct.id).first()
     if not job:
         raise HTTPException(status_code=404, detail="Publishing job not found")
     if async_mode:
@@ -242,8 +248,14 @@ def run_job_now(job_id: int, async_mode: bool = False, db: Session = Depends(get
 
 
 @router.post("/jobs/{job_id}/pause")
-def toggle_pause(job_id: int, paused: bool = True, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
-    job = db.query(PublishingJob).filter(PublishingJob.id == job_id).first()
+def toggle_pause(
+    job_id: int,
+    paused: bool = True,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
+):
+    job = db.query(PublishingJob).filter(PublishingJob.id == job_id, PublishingJob.account_id == acct.id).first()
     if not job:
         raise HTTPException(status_code=404, detail="Publishing job not found")
     job.paused = paused
@@ -256,8 +268,13 @@ def toggle_pause(job_id: int, paused: bool = True, db: Session = Depends(get_db)
 
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
-    job = db.query(PublishingJob).filter(PublishingJob.id == job_id).first()
+def cancel_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
+):
+    job = db.query(PublishingJob).filter(PublishingJob.id == job_id, PublishingJob.account_id == acct.id).first()
     if not job:
         raise HTTPException(status_code=404, detail="Publishing job not found")
     if job.status == "Published":
