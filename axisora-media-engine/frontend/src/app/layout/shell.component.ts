@@ -1,22 +1,24 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { ThemeService } from '../core/theme.service';
+import { ToastService } from '../core/toast.service';
 
 @Component({
   selector: 'app-shell',
   standalone: true,
-  imports: [CommonModule, RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [CommonModule, FormsModule, RouterLink, RouterLinkActive, RouterOutlet],
   template: `
     <div class="shell" [class.collapsed]="collapsed()">
       <aside class="sidebar">
         <div class="brand">
           <img src="assets/axisora_logo.jpg" alt="Axisora Forge" class="logo" />
           <div class="brand-text" *ngIf="!collapsed()">
-            <div class="brand-name">Axisora Forge</div>
-            <div class="brand-tag">Learn. Build. Laugh. Grow.</div>
+            <div class="brand-name truncate">{{ auth.activeAccount()?.name || 'Axisora Forge' }}</div>
+            <div class="brand-tag truncate">{{ auth.activeAccount()?.tagline || 'Learn. Build. Laugh. Grow.' }}</div>
           </div>
         </div>
 
@@ -52,9 +54,67 @@ import { ThemeService } from '../core/theme.service';
         <header class="topbar">
           <div class="tb-left">
             <button class="icon-btn" (click)="collapsed.set(!collapsed())" title="Toggle sidebar">☰</button>
-            <div class="status-pill">
-              <span class="dot"></span>
-              Autonomous Media Engine
+
+            <!-- YouTube / Instagram-style Channel / Account Switcher -->
+            <div class="acct-switcher">
+              <button class="acct-btn" (click)="acctMenuOpen.set(!acctMenuOpen())" title="Switch active channel / account">
+                <span class="acct-dot" [style.background]="auth.activeAccount()?.accent_color || '#FF6B2B'">
+                  {{ (auth.activeAccount()?.name || 'A')[0] }}
+                </span>
+                <span class="acct-meta">
+                  <span class="acct-name">{{ auth.activeAccount()?.name || 'Select Account' }}</span>
+                  <span class="acct-sub mono">{{ auth.activeAccount()?.handle || 'channel' }}</span>
+                </span>
+                <span class="plat-dots" *ngIf="auth.activeAccount() as aa">
+                  <span class="pdot" [class.on]="aa.youtube_connected" title="YouTube">YT</span>
+                  <span class="pdot" [class.on]="aa.instagram_connected" title="Instagram">IG</span>
+                </span>
+                <span class="caret">▾</span>
+              </button>
+
+              <div class="acct-menu" *ngIf="acctMenuOpen()">
+                <div class="acct-menu-hdr">
+                  <span>Your Channels / Accounts</span>
+                  <span class="text-faint" style="font-size:10.5px">{{ auth.currentUser()?.email }}</span>
+                </div>
+                <button
+                  *ngFor="let a of auth.accounts()"
+                  class="acct-opt"
+                  [class.active]="auth.activeAccount()?.id === a.id"
+                  (click)="switchTo(a.id)"
+                >
+                  <span class="acct-dot sm" [style.background]="a.accent_color || '#FF6B2B'">{{ a.name[0] }}</span>
+                  <div class="acct-opt-info">
+                    <div class="ao-name">{{ a.name }}</div>
+                    <div class="ao-meta mono">
+                      {{ a.handle }} · {{ a.videos_count ?? 0 }} vids
+                      <span *ngIf="a.youtube_connected" style="color:var(--green)"> · YT</span>
+                      <span *ngIf="a.instagram_connected" style="color:var(--cyan)"> · IG</span>
+                    </div>
+                  </div>
+                  <span *ngIf="auth.activeAccount()?.id === a.id" class="check">✓</span>
+                </button>
+
+                <div class="acct-divider"></div>
+                <button class="acct-add-btn" (click)="showNewAcct.set(!showNewAcct())">+ Create New Channel / Account</button>
+
+                <div class="acct-new-form" *ngIf="showNewAcct()">
+                  <input [(ngModel)]="newAcctName" placeholder="Channel name (e.g., Telugu Tech Hub)" />
+                  <input [(ngModel)]="newAcctHandle" placeholder="Handle (e.g., @telugutechhub)" />
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <input type="color" [(ngModel)]="newAcctColor" style="width:36px;height:30px;padding:0;border:none;background:none" />
+                    <label style="font-size:11px;display:flex;gap:5px;align-items:center;color:var(--text-muted)">
+                      <input type="checkbox" [(ngModel)]="newAcctSeed" /> Add 5 starter tracks
+                    </label>
+                  </div>
+                  <button class="btn btn-primary btn-sm" (click)="createNewAccount()" [disabled]="creatingAcct()">
+                    {{ creatingAcct() ? 'Creating...' : 'Create & Switch' }}
+                  </button>
+                </div>
+
+                <div class="acct-divider"></div>
+                <button class="acct-signout" (click)="auth.logout()">⏻ Sign Out / Switch User</button>
+              </div>
             </div>
           </div>
           <div class="tb-right">
@@ -127,6 +187,47 @@ import { ThemeService } from '../core/theme.service';
       display: grid; place-items: center;
     }
     .icon-btn:hover { background: var(--surface-hover); }
+    .acct-switcher { position: relative; }
+    .acct-btn {
+      display: inline-flex; align-items: center; gap: 9px; padding: 5px 12px 5px 6px;
+      border-radius: 12px; border: 1px solid var(--border); background: var(--surface-soft);
+      color: var(--text); cursor: pointer; transition: border-color 0.14s ease;
+    }
+    .acct-btn:hover { border-color: var(--brand); }
+    .acct-dot {
+      width: 28px; height: 28px; border-radius: 8px; color: #fff; font-weight: 800;
+      font-size: 13px; display: grid; place-items: center; flex-shrink: 0;
+    }
+    .acct-dot.sm { width: 26px; height: 26px; font-size: 12px; }
+    .acct-meta { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+    .acct-name { font-size: 12.5px; font-weight: 700; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .acct-sub { font-size: 10px; color: var(--text-faint); }
+    .plat-dots { display: inline-flex; gap: 3px; margin-left: 2px; }
+    .pdot { font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 4px; background: rgba(148,163,184,0.16); color: var(--text-faint); }
+    .pdot.on { background: rgba(16,185,129,0.2); color: var(--green); }
+    .caret { font-size: 11px; color: var(--text-faint); }
+    .acct-menu {
+      position: absolute; top: calc(100% + 8px); left: 0; width: 290px; z-index: 60;
+      background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px;
+      padding: 8px; box-shadow: 0 18px 40px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 4px;
+    }
+    .acct-menu-hdr { display: flex; flex-direction: column; padding: 6px 8px; font-size: 11.5px; font-weight: 700; color: var(--text); }
+    .acct-opt {
+      display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px; border-radius: 9px;
+      border: none; background: transparent; color: var(--text); cursor: pointer; text-align: left;
+    }
+    .acct-opt:hover { background: var(--surface-soft); }
+    .acct-opt.active { background: var(--brand-soft); }
+    .acct-opt-info { flex: 1; min-width: 0; }
+    .ao-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ao-meta { font-size: 10px; color: var(--text-faint); }
+    .check { color: var(--brand); font-weight: 800; font-size: 13px; }
+    .acct-divider { height: 1px; background: var(--border); margin: 4px 0; }
+    .acct-add-btn { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px dashed var(--border); background: transparent; color: var(--cyan); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+    .acct-add-btn:hover { background: var(--surface-soft); }
+    .acct-new-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--surface-soft); border-radius: 9px; }
+    .acct-signout { width: 100%; padding: 7px 10px; border-radius: 8px; border: none; background: transparent; color: var(--red); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+    .acct-signout:hover { background: rgba(239,68,68,0.1); }
     .content { flex: 1; padding: 24px; max-width: 1480px; width: 100%; margin: 0 auto; }
     @media (max-width: 768px) {
       .sidebar { position: fixed; z-index: 50; }
@@ -139,8 +240,16 @@ export class ShellComponent implements OnInit {
   auth = inject(AuthService);
   theme = inject(ThemeService);
   private http = inject(HttpClient);
+  private toast = inject(ToastService);
 
   collapsed = signal(false);
+  acctMenuOpen = signal(false);
+  showNewAcct = signal(false);
+  creatingAcct = signal(false);
+  newAcctName = '';
+  newAcctHandle = '';
+  newAcctColor = '#22D3EE';
+  newAcctSeed = true;
   spend = signal(0);
   limit = signal(1000);
   remaining = signal(1000);
@@ -163,6 +272,7 @@ export class ShellComponent implements OnInit {
   ];
 
   ngOnInit() {
+    this.auth.loadAccounts();
     this.http.get<any>('/api/budget/summary').subscribe({
       next: (b) => {
         this.spend.set(b.monthly_spend_inr || 0);
@@ -171,6 +281,35 @@ export class ShellComponent implements OnInit {
         this.budgetPct.set(Math.min(100, b.percent_used || 0));
       },
       error: () => {}
+    });
+  }
+
+  switchTo(accountId: number) {
+    this.acctMenuOpen.set(false);
+    if (this.auth.activeAccount()?.id === accountId) return;
+    this.auth.switchAccount(accountId);
+  }
+
+  createNewAccount() {
+    if (!this.newAcctName.trim()) return;
+    this.creatingAcct.set(true);
+    this.auth.createAccount({
+      name: this.newAcctName.trim(),
+      handle: this.newAcctHandle.trim(),
+      accent_color: this.newAcctColor,
+      seed_defaults: this.newAcctSeed,
+    }).subscribe({
+      next: () => {
+        this.creatingAcct.set(false);
+        this.acctMenuOpen.set(false);
+        this.showNewAcct.set(false);
+        this.toast.show('New isolated channel account created! Switching...', 'success');
+        window.location.reload();
+      },
+      error: (err) => {
+        this.creatingAcct.set(false);
+        this.toast.show(err?.error?.detail || 'Could not create account', 'error');
+      }
     });
   }
 }

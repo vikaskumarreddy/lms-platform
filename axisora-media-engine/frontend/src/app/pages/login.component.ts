@@ -38,21 +38,35 @@ import { ToastService } from '../core/toast.service';
 
       <section class="form-pane">
         <div class="login-card">
-          <h2>Sign in to Studio</h2>
-          <p class="text-muted mt-1">Use your Axisora Forge administrator or editor account.</p>
+          <div class="auth-tabs">
+            <button type="button" [class.active]="mode() === 'login'" (click)="mode.set('login'); error.set('')">Sign In</button>
+            <button type="button" [class.active]="mode() === 'register'" (click)="mode.set('register'); error.set('')">Create Account</button>
+          </div>
+          <h2 class="mt-2">{{ mode() === 'login' ? 'Sign in to Studio' : 'Create your Studio' }}</h2>
+          <p class="text-muted mt-1">
+            {{ mode() === 'login' ? 'Manage one or more isolated YouTube & Instagram channels.' : 'Get your own private API key vault + isolated channels.' }}
+          </p>
 
           <form (ngSubmit)="submit()" class="mt-3 form-stack">
+            <div class="field" *ngIf="mode() === 'register'">
+              <label>Full Name</label>
+              <input type="text" [(ngModel)]="fullName" name="fullName" placeholder="Your name" required />
+            </div>
+            <div class="field" *ngIf="mode() === 'register'">
+              <label>First Channel / Brand Name</label>
+              <input type="text" [(ngModel)]="channelName" name="channelName" placeholder="e.g., Telugu Tech Studio" />
+            </div>
             <div class="field">
               <label>Email</label>
-              <input type="email" [(ngModel)]="email" name="email" placeholder="admin@axisoraforge.in" required autocomplete="username" />
+              <input type="email" [(ngModel)]="email" name="email" placeholder="you@example.com" required autocomplete="username" />
             </div>
             <div class="field">
               <label>Password</label>
-              <input type="password" [(ngModel)]="password" name="password" placeholder="Enter your password" required autocomplete="current-password" />
+              <input type="password" [(ngModel)]="password" name="password" placeholder="Min 8 characters" required autocomplete="current-password" />
             </div>
             <div class="alert-box danger" *ngIf="error()">{{ error() }}</div>
             <button type="submit" class="btn btn-primary btn-full" [disabled]="loading()">
-              {{ loading() ? 'Signing in...' : 'Open Media Engine' }}
+              {{ loading() ? 'Please wait...' : (mode() === 'login' ? 'Open Media Engine' : 'Create Studio & Sign In') }}
             </button>
           </form>
 
@@ -87,6 +101,9 @@ import { ToastService } from '../core/toast.service';
     h2 { font-size: 24px; }
     .form-stack { display: flex; flex-direction: column; gap: 16px; }
     .btn-full { width: 100%; padding: 12px; font-size: 14px; }
+    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: var(--surface-soft); border-radius: 10px; }
+    .auth-tabs button { border: none; background: transparent; color: var(--text-muted); padding: 8px; border-radius: 7px; font-weight: 600; font-size: 13px; cursor: pointer; }
+    .auth-tabs button.active { background: var(--brand); color: #fff; }
     .security-note { font-size: 11.5px; color: var(--text-faint); text-align: center; line-height: 1.5; }
     @media (max-width: 900px) { .login-wrap { grid-template-columns: 1fr; } .hero { display: none; } }
   `]
@@ -96,23 +113,29 @@ export class LoginComponent {
   private router = inject(Router);
   private toast = inject(ToastService);
 
+  mode = signal<'login' | 'register'>('login');
   email = '';
   password = '';
+  fullName = '';
+  channelName = '';
   loading = signal(false);
   error = signal('');
 
   submit() {
     this.error.set('');
     this.loading.set(true);
-    this.auth.login(this.email, this.password).subscribe({
+    const req = this.mode() === 'register'
+      ? this.auth.register({ email: this.email, full_name: this.fullName, password: this.password, channel_name: this.channelName })
+      : this.auth.login(this.email, this.password);
+    req.subscribe({
       next: () => {
         this.loading.set(false);
-        this.toast.show('Welcome to Axisora Forge Media Engine!', 'success');
+        this.toast.show(this.mode() === 'register' ? 'Studio created! Welcome!' : 'Welcome back!', 'success');
         this.router.navigate(['/']);
       },
       error: (err) => {
         this.loading.set(false);
-        this.error.set(err?.error?.detail || 'Login failed. Verify credentials.');
+        this.error.set(err?.error?.detail || 'Request failed. Verify details.');
       }
     });
   }

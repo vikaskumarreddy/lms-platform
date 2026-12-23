@@ -4,7 +4,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
+from app.models.user import Account, User
 from app.core.database import get_db
 from app.core.redis_client import get_queue
 from app.models.content import ContentCategory, ResearchSource, Series, Topic
@@ -86,9 +87,9 @@ def list_topics(
     search: Optional[str] = None,
     limit: int = Query(100, le=300),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    acct: Account = Depends(get_active_account),
 ):
-    q = db.query(Topic)
+    q = db.query(Topic).filter(Topic.account_id == acct.id)
     if status:
         q = q.filter(Topic.status == status)
     if category_id:
@@ -109,9 +110,9 @@ def update_topic(
     topic_id: int,
     body: TopicUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
 ):
-    t = db.query(Topic).filter(Topic.id == topic_id).first()
+    t = db.query(Topic).filter(Topic.id == topic_id, Topic.account_id == acct.id).first()
     if not t:
         raise HTTPException(status_code=404, detail="Topic not found")
     if body.title is not None and body.title.strip():
@@ -132,8 +133,9 @@ def update_topic(
 
 
 @router.post("/topics", status_code=201)
-def create_manual_topic(body: TopicCreate, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
+def create_manual_topic(body: TopicCreate, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
     topic = Topic(
+        account_id=acct.id,
         title=body.title.strip(),
         summary=body.summary.strip(),
         key_facts=body.key_facts or ([body.summary.strip()] if body.summary.strip() else []),
@@ -177,8 +179,9 @@ def generate_script_endpoint(
     body: GenerateScriptReq,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
 ):
-    topic = db.query(Topic).filter(Topic.id == topic_id).first()
+    topic = db.query(Topic).filter(Topic.id == topic_id, Topic.account_id == acct.id).first()
     if not topic:
         raise HTTPException(status_code=404, detail="Topic not found")
     script = generate_script_from_topic(
@@ -190,6 +193,9 @@ def generate_script_endpoint(
         preferred_provider=body.preferred_provider,
         created_by=user.email,
     )
+    if not script.account_id:
+        script.account_id = acct.id
+        db.commit()
     return {"script_id": script.id, "title": script.title, "scenes_count": len(script.scenes), "ai_provider_used": script.ai_provider_used}
 
 

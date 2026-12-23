@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
+from app.models.user import Account, User
 from app.core.database import get_db
 from app.core.redis_client import get_queue
 from app.models.content import Script
@@ -138,17 +139,17 @@ def list_videos(
     status: Optional[str] = None,
     limit: int = Query(50, le=200),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    acct: Account = Depends(get_active_account),
 ):
-    q = db.query(Video)
+    q = db.query(Video).filter(Video.account_id == acct.id)
     if status:
         q = q.filter(Video.status == status)
     return [_serialize_video(v) for v in q.order_by(Video.created_at.desc()).limit(limit).all()]
 
 
 @router.get("/{video_id}")
-def get_video(video_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    v = db.query(Video).filter(Video.id == video_id).first()
+def get_video(video_id: int, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    v = db.query(Video).filter(Video.id == video_id, Video.account_id == acct.id).first()
     if not v:
         raise HTTPException(status_code=404, detail="Video not found")
     return _serialize_video(v, include_qa=True)
@@ -158,9 +159,9 @@ def get_video(video_id: int, db: Session = Depends(get_db), _: User = Depends(ge
 def trigger_render(
     body: RenderRequest,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
 ):
-    script = db.query(Script).filter(Script.id == body.script_id).first()
+    script = db.query(Script).filter(Script.id == body.script_id, Script.account_id == acct.id).first()
     if not script:
         raise HTTPException(status_code=404, detail="Script not found")
     preset = FORMAT_PRESETS.get(body.format_preset)
@@ -168,6 +169,7 @@ def trigger_render(
         raise HTTPException(status_code=400, detail=f"Invalid format preset. Use one of: {', '.join(FORMAT_PRESETS)}")
 
     video = Video(
+        account_id=acct.id,
         script_id=script.id,
         title=script.title,
         format_preset=body.format_preset,
@@ -184,10 +186,11 @@ def trigger_render(
     db.refresh(video)
 
     exec_rec = WorkflowExecution(
+        account_id=acct.id,
         workflow_name="animated_video_render",
         trigger_source="manual",
         status="queued" if body.async_mode else "running",
-        input_payload={"video_id": video.id, "script_id": script.id, "format_preset": body.format_preset},
+        input_payload={"video_id": video.id, "script_id": script.id, "account_id": acct.id, "format_preset": body.format_preset},
     )
     db.add(exec_rec)
     db.commit()
@@ -216,14 +219,15 @@ def batch_render_one_per_track(
     include_bgm: bool = Query(True),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
 ):
-    """Generate script + queue 1 video render from EACH active track (Docker, Java, Spring Boot, MySQL, Office Comedy)."""
+    """Generate script + queue 1 video render from EACH active track inside the ACTIVE account."""
     from app.models.content import Series, Topic
     from app.services.content_engine import generate_script_from_topic, resolve_visual_mode
 
     preset = FORMAT_PRESETS.get(format_preset, FORMAT_PRESETS["reels_9x16"])
     track_slugs = ["docker-visual", "java-basics", "spring-boot-basics", "mysql-basics", "office-memes"]
-    series_rows = db.query(Series).filter(Series.slug.in_(track_slugs), Series.is_active.is_(True)).all()
+    series_rows = db.query(Series).filter(Series.account_id == acct.id, Series.slug.in_(track_slugs), Series.is_active.is_(True)).all()
     by_slug = {s.slug: s for s in series_rows}
     ordered = [by_slug[sl] for sl in track_slugs if sl in by_slug]
     if not ordered:
@@ -263,6 +267,7 @@ def batch_render_one_per_track(
             created_by=user.email,
         )
         video = Video(
+            account_id=acct.id,
             script_id=script.id,
             title=script.title,
             format_preset=format_preset,
@@ -279,10 +284,11 @@ def batch_render_one_per_track(
         db.refresh(video)
 
         exec_rec = WorkflowExecution(
+            account_id=acct.id,
             workflow_name="batch_5_track_render",
             trigger_source="batch_manual",
             status="queued",
-            input_payload={"video_id": video.id, "script_id": script.id, "series_slug": ser.slug, "format_preset": format_preset},
+            input_payload={"video_id": video.id, "script_id": script.id, "account_id": acct.id, "series_slug": ser.slug, "format_preset": format_preset},
         )
         db.add(exec_rec)
         db.commit()

@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
+from app.models.user import Account, User
 from app.core.database import get_db
 from app.models.content import Character, ContentCategory, Scene, Script, Series, Topic
 from app.models.user import User
@@ -161,17 +162,17 @@ def list_scripts(
     status: Optional[str] = None,
     limit: int = Query(50, le=200),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    acct: Account = Depends(get_active_account),
 ):
-    q = db.query(Script)
+    q = db.query(Script).filter(Script.account_id == acct.id)
     if status:
         q = q.filter(Script.status == status)
     return [_serialize_script(s) for s in q.order_by(Script.updated_at.desc()).limit(limit).all()]
 
 
 @router.get("/{script_id}")
-def get_script(script_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    s = db.query(Script).filter(Script.id == script_id).first()
+def get_script(script_id: int, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    s = db.query(Script).filter(Script.id == script_id, Script.account_id == acct.id).first()
     if not s:
         raise HTTPException(status_code=404, detail="Script not found")
     return _serialize_script(s, include_details=True)

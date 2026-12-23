@@ -16,6 +16,7 @@ class VideoAnalytics(Base):
     __table_args__ = (UniqueConstraint("video_id", "platform", "metric_date", name="uq_video_platform_date"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), nullable=False, index=True)
     publishing_job_id: Mapped[Optional[int]] = mapped_column(ForeignKey("publishing_jobs.id", ondelete="SET NULL"), nullable=True)
     platform: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
@@ -36,6 +37,7 @@ class LearningRecommendation(Base):
     __tablename__ = "learning_recommendations"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     dimension: Mapped[str] = mapped_column(String(60), nullable=False)  # category, series, duration, language, hook_style
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     insight: Mapped[str] = mapped_column(Text, nullable=False)
@@ -51,6 +53,7 @@ class WeeklyReport(Base):
     __tablename__ = "weekly_reports"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     week_start: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     week_end: Mapped[date] = mapped_column(Date, nullable=False)
     summary: Mapped[str] = mapped_column(Text, default="", nullable=False)

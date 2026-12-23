@@ -17,6 +17,7 @@ class MediaAsset(Base):
     __tablename__ = "media_assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     source_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     # upload | pexels | pixabay | ai_video | scene_frame | code_card | audio | sfx
     media_kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)  # video | image | audio
@@ -44,6 +45,7 @@ class EditorProject(Base):
     __tablename__ = "editor_projects"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     script_id: Mapped[Optional[int]] = mapped_column(ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(40), default="Editing", nullable=False, index=True)

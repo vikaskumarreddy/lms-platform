@@ -15,6 +15,7 @@ class GeneratedAsset(Base):
     __tablename__ = "generated_assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     script_id: Mapped[Optional[int]] = mapped_column(ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True, index=True)
     scene_id: Mapped[Optional[int]] = mapped_column(ForeignKey("scenes.id", ondelete="SET NULL"), nullable=True, index=True)
     asset_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)  # audio, image, svg, subtitle, thumbnail, video, bgm, sfx
@@ -31,6 +32,7 @@ class Video(Base):
     __tablename__ = "videos"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     script_id: Mapped[Optional[int]] = mapped_column(ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     format_preset: Mapped[str] = mapped_column(String(40), default="reels_9x16", nullable=False)  # reels_9x16, shorts_9x16, youtube_16x9

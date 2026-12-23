@@ -73,10 +73,15 @@ CREDENTIAL_SCHEMA: list[dict[str, Any]] = [
 SCHEMA_BY_KEY: dict[str, dict[str, Any]] = {item["key"]: item for item in CREDENTIAL_SCHEMA}
 
 
-def get_credential(db: Optional[Session], key: str, default: str = "") -> str:
-    """Resolve credential value: PostgreSQL encrypted vault first, then `.env` fallback."""
+def get_credential(db: Optional[Session], key: str, default: str = "", user_id: Optional[int] = None) -> str:
+    """Resolve credential value: User-scoped PostgreSQL encrypted vault first, then legacy global DB row, then `.env` fallback."""
     if db is not None:
-        row = db.query(SystemSetting).filter(SystemSetting.key == f"{CRED_PREFIX}{key}").first()
+        db_key = f"{CRED_PREFIX}{key}"
+        row = None
+        if user_id is not None:
+            row = db.query(SystemSetting).filter(SystemSetting.user_id == user_id, SystemSetting.key == db_key).first()
+        if row is None and user_id is None:
+            row = db.query(SystemSetting).filter(SystemSetting.key == db_key).order_by(SystemSetting.id.asc()).first()
         if row and isinstance(row.value_json, dict):
             raw = str(row.value_json.get("value") or "")
             if raw:
@@ -87,12 +92,12 @@ def get_credential(db: Optional[Session], key: str, default: str = "") -> str:
     return str(env_val)
 
 
-def list_credentials_masked(db: Session) -> dict[str, Any]:
-    """Return grouped credentials schema with masked previews & source ('database' | 'env' | 'unset')."""
-    db_rows = {
-        r.key[len(CRED_PREFIX):]: r
-        for r in db.query(SystemSetting).filter(SystemSetting.key.like(f"{CRED_PREFIX}%")).all()
-    }
+def list_credentials_masked(db: Session, user_id: Optional[int] = None) -> dict[str, Any]:
+    """Return grouped user-level credentials schema with masked previews & source ('database' | 'env' | 'unset')."""
+    q = db.query(SystemSetting).filter(SystemSetting.key.like(f"{CRED_PREFIX}%"))
+    if user_id is not None:
+        q = q.filter(SystemSetting.user_id == user_id)
+    db_rows = {r.key[len(CRED_PREFIX):]: r for r in q.all()}
     groups: dict[str, dict[str, Any]] = {}
     for spec in CREDENTIAL_SCHEMA:
         k = spec["key"]
@@ -126,8 +131,8 @@ def list_credentials_masked(db: Session) -> dict[str, Any]:
     return {"groups": list(groups.values())}
 
 
-def save_credentials(db: Session, values: dict[str, Any]) -> list[str]:
-    """Encrypt and persist allowlisted credentials in PostgreSQL. Returns list of updated key names."""
+def save_credentials(db: Session, values: dict[str, Any], user_id: Optional[int] = None) -> list[str]:
+    """Encrypt and persist allowlisted user-level credentials in PostgreSQL. Returns list of updated key names."""
     updated: list[str] = []
     for k, v in (values or {}).items():
         spec = SCHEMA_BY_KEY.get(k)
@@ -136,14 +141,17 @@ def save_credentials(db: Session, values: dict[str, Any]) -> list[str]:
         if v is None:
             continue
         sval = str(v).strip()
-        # Ignore empty strings or unchanged masked placeholders so accidental saves don't wipe secrets
         if not sval or (spec["secret"] and (sval == "****" or "..." in sval and len(sval) <= 15)):
             continue
         db_key = f"{CRED_PREFIX}{k}"
         stored_val = encrypt_secret(sval) if spec["secret"] else sval
-        row = db.query(SystemSetting).filter(SystemSetting.key == db_key).first()
+        q = db.query(SystemSetting).filter(SystemSetting.key == db_key)
+        if user_id is not None:
+            q = q.filter(SystemSetting.user_id == user_id)
+        row = q.first()
         if not row:
             row = SystemSetting(
+                user_id=user_id,
                 key=db_key,
                 value_json={"value": stored_val, "group": spec["group"]},
                 is_secret=bool(spec["secret"]),
@@ -159,10 +167,13 @@ def save_credentials(db: Session, values: dict[str, Any]) -> list[str]:
     return updated
 
 
-def delete_credential(db: Session, key: str) -> bool:
+def delete_credential(db: Session, key: str, user_id: Optional[int] = None) -> bool:
     if key not in SCHEMA_BY_KEY:
         return False
-    row = db.query(SystemSetting).filter(SystemSetting.key == f"{CRED_PREFIX}{key}").first()
+    q = db.query(SystemSetting).filter(SystemSetting.key == f"{CRED_PREFIX}{key}")
+    if user_id is not None:
+        q = q.filter(SystemSetting.user_id == user_id)
+    row = q.first()
     if not row:
         return False
     db.delete(row)

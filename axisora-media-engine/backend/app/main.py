@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.api import (
+    accounts,
     analytics,
     auth,
     budget,
@@ -77,6 +78,7 @@ def health_check():
 
 
 app.include_router(auth.router)
+app.include_router(accounts.router)
 app.include_router(dashboard.router)
 app.include_router(editor.router)
 app.include_router(categories.router)

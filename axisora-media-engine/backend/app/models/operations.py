@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -15,6 +15,7 @@ class WorkflowExecution(Base):
     __tablename__ = "workflow_executions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     workflow_name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     trigger_source: Mapped[str] = mapped_column(String(40), default="manual", nullable=False)  # manual, n8n, schedule, api
     rq_job_id: Mapped[str] = mapped_column(String(100), default="", nullable=False)
@@ -31,6 +32,7 @@ class ApiUsage(Base):
     __tablename__ = "api_usage"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     provider: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
     service_type: Mapped[str] = mapped_column(String(40), default="llm", nullable=False)  # llm, tts, search, video, storage
     operation: Mapped[str] = mapped_column(String(100), default="", nullable=False)
@@ -48,9 +50,11 @@ class ApiUsage(Base):
 
 class BudgetLimit(Base):
     __tablename__ = "budget_limits"
+    __table_args__ = (UniqueConstraint("account_id", "scope", name="uq_budget_account_scope"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    scope: Mapped[str] = mapped_column(String(60), unique=True, nullable=False)  # global, gemini, groq, openai, azure, elevenlabs
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
+    scope: Mapped[str] = mapped_column(String(60), nullable=False)  # global, gemini, groq, openai, azure, elevenlabs
     monthly_limit_inr: Mapped[float] = mapped_column(Float, default=1000.0, nullable=False)
     daily_limit_inr: Mapped[float] = mapped_column(Float, default=50.0, nullable=False)
     alert_threshold_pct: Mapped[float] = mapped_column(Float, default=80.0, nullable=False)
@@ -60,9 +64,11 @@ class BudgetLimit(Base):
 
 class SystemSetting(Base):
     __tablename__ = "system_settings"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_setting_user_key"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    key: Mapped[str] = mapped_column(String(120), unique=True, nullable=False, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    key: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     value_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     is_secret: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     description: Mapped[str] = mapped_column(String(255), default="", nullable=False)
@@ -73,6 +79,7 @@ class Notification(Base):
     __tablename__ = "notifications"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     level: Mapped[str] = mapped_column(String(20), default="info", nullable=False)  # info, warning, error, success
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     message: Mapped[str] = mapped_column(Text, default="", nullable=False)

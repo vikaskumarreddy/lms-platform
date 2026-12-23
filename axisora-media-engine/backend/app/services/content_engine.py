@@ -894,6 +894,7 @@ def generate_script_from_topic(
         ]
 
     script = Script(
+        account_id=topic.account_id,
         topic_id=topic.id,
         category_id=category.id if category else None,
         series_id=series.id if series else None,

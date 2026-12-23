@@ -7,7 +7,8 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
+from app.models.user import Account, User
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.redis_client import get_queue, get_redis
@@ -87,15 +88,16 @@ class ConnectInstagramTokenReq(BaseModel):
 
 
 @router.get("/accounts")
-def list_accounts(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    accounts = [_serialize_account(a) for a in db.query(PlatformAccount).order_by(PlatformAccount.platform).all()]
-    ig_token = bool(get_credential(db, "INSTAGRAM_ACCESS_TOKEN"))
-    ig_cfg = bool(get_credential(db, "INSTAGRAM_CONFIG_ID"))
-    ig_app = bool(get_credential(db, "INSTAGRAM_APP_ID"))
-    ig_sec = bool(get_credential(db, "INSTAGRAM_APP_SECRET"))
+def list_accounts(db: Session = Depends(get_db), user: User = Depends(get_current_user), acct: Account = Depends(get_active_account)):
+    accounts = [_serialize_account(a) for a in db.query(PlatformAccount).filter(PlatformAccount.account_id == acct.id).order_by(PlatformAccount.platform).all()]
+    ig_token = bool(get_credential(db, "INSTAGRAM_ACCESS_TOKEN", user_id=user.id))
+    ig_cfg = bool(get_credential(db, "INSTAGRAM_CONFIG_ID", user_id=user.id))
+    ig_app = bool(get_credential(db, "INSTAGRAM_APP_ID", user_id=user.id))
+    ig_sec = bool(get_credential(db, "INSTAGRAM_APP_SECRET", user_id=user.id))
     return {
+        "active_account_id": acct.id,
         "accounts": accounts,
-        "youtube_oauth_configured": bool(get_credential(db, "YOUTUBE_CLIENT_ID") and get_credential(db, "YOUTUBE_CLIENT_SECRET")),
+        "youtube_oauth_configured": bool(get_credential(db, "YOUTUBE_CLIENT_ID", user_id=user.id) and get_credential(db, "YOUTUBE_CLIENT_SECRET", user_id=user.id)),
         "instagram_oauth_configured": bool(ig_token or (ig_app and (ig_cfg or ig_sec))),
         "instagram_token_configured": ig_token,
         "instagram_config_id_set": ig_cfg,
@@ -106,24 +108,27 @@ def list_accounts(db: Session = Depends(get_db), _: User = Depends(get_current_u
 def connect_instagram_token(
     body: ConnectInstagramTokenReq,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin")),
+    user: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
 ):
-    token = (body.access_token or get_credential(db, "INSTAGRAM_ACCESS_TOKEN") or "").strip()
+    token = (body.access_token or get_credential(db, "INSTAGRAM_ACCESS_TOKEN", user_id=user.id) or "").strip()
     if not token:
         raise HTTPException(status_code=400, detail="Paste your Meta / Instagram Access Token first.")
     try:
-        acct = connect_instagram_with_token(db, access_token=token, account_id_override=body.account_id, config_id=body.config_id)
+        pa = connect_instagram_with_token(db, access_token=token, account_id_override=body.account_id, config_id=body.config_id)
+        pa.account_id = acct.id
+        db.commit()
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    return {"connected": True, "account": _serialize_account(acct)}
+    return {"connected": True, "account": _serialize_account(pa)}
 
 
 @router.get("/oauth/{platform}/start")
-def oauth_start(platform: str, db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
+def oauth_start(platform: str, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
     platform = platform.lower()
     state = secrets.token_urlsafe(24)
     try:
-        get_redis().set(f"axisora:oauth_state:{state}", platform, ex=600)
+        get_redis().set(f"axisora:oauth_state:{state}", f"{platform}:{acct.id}:{acct.user_id}", ex=600)
     except Exception:
         pass
     if platform == "youtube":
@@ -139,28 +144,40 @@ def oauth_callback(platform: str, code: str = "", state: str = "", error: str = 
         return RedirectResponse(f"{settings.FRONTEND_PUBLIC_URL}/publishing?oauth_error={error}")
     if not code:
         raise HTTPException(status_code=400, detail="Missing OAuth authorization code")
+    bound_account_id = None
+    try:
+        raw = get_redis().get(f"axisora:oauth_state:{state}")
+        if raw:
+            parts = (raw.decode() if isinstance(raw, bytes) else str(raw)).split(":")
+            if len(parts) >= 2 and parts[1].isdigit():
+                bound_account_id = int(parts[1])
+    except Exception:
+        pass
     try:
         if platform == "youtube":
-            exchange_youtube_code(db, code)
+            pa = exchange_youtube_code(db, code)
         elif platform == "instagram":
-            exchange_instagram_code(db, code)
+            pa = exchange_instagram_code(db, code)
         else:
             raise HTTPException(status_code=400, detail="Unsupported platform")
+        if bound_account_id:
+            pa.account_id = bound_account_id
+            db.commit()
     except Exception as exc:
         return RedirectResponse(f"{settings.FRONTEND_PUBLIC_URL}/publishing?oauth_error={str(exc)[:180]}")
     return RedirectResponse(f"{settings.FRONTEND_PUBLIC_URL}/publishing?oauth_success={platform}")
 
 
 @router.delete("/accounts/{account_id}")
-def disconnect_account(account_id: int, db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
-    acct = db.query(PlatformAccount).filter(PlatformAccount.id == account_id).first()
-    if not acct:
+def disconnect_account(account_id: int, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    pa = db.query(PlatformAccount).filter(PlatformAccount.id == account_id, PlatformAccount.account_id == acct.id).first()
+    if not pa:
         raise HTTPException(status_code=404, detail="Account not found")
-    acct.access_token_enc = ""
-    acct.refresh_token_enc = ""
-    acct.status = "disconnected"
+    pa.access_token_enc = ""
+    pa.refresh_token_enc = ""
+    pa.status = "disconnected"
     db.commit()
-    return {"id": acct.id, "status": acct.status}
+    return {"id": pa.id, "status": pa.status}
 
 
 @router.get("/jobs")
@@ -169,9 +186,9 @@ def list_jobs(
     platform: Optional[str] = None,
     limit: int = Query(50, le=200),
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    acct: Account = Depends(get_active_account),
 ):
-    q = db.query(PublishingJob)
+    q = db.query(PublishingJob).filter(PublishingJob.account_id == acct.id)
     if status:
         q = q.filter(PublishingJob.status == status)
     if platform:
@@ -183,9 +200,9 @@ def list_jobs(
 def create_job(
     body: CreatePublishJobReq,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles("admin", "editor")),
+    acct: Account = Depends(get_active_account),
 ):
-    video = db.query(Video).filter(Video.id == body.video_id).first()
+    video = db.query(Video).filter(Video.id == body.video_id, Video.account_id == acct.id).first()
     if not video:
         raise HTTPException(status_code=404, detail="Video not found")
     try:
@@ -200,6 +217,9 @@ def create_job(
             privacy_status=body.privacy_status,
             scheduled_for=body.scheduled_for,
         )
+        if not job.account_id:
+            job.account_id = acct.id
+            db.commit()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"created": created, "job": _serialize_job(job)}

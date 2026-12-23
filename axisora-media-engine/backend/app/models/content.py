@@ -23,9 +23,11 @@ def utcnow() -> datetime:
 
 class ContentCategory(Base):
     __tablename__ = "content_categories"
+    __table_args__ = (UniqueConstraint("account_id", "slug", name="uq_category_account_slug"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
+    slug: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     color_hex: Mapped[str] = mapped_column(String(16), default="#FF6B2B", nullable=False)
@@ -41,10 +43,12 @@ class ContentCategory(Base):
 
 class Series(Base):
     __tablename__ = "series"
+    __table_args__ = (UniqueConstraint("account_id", "slug", name="uq_series_account_slug"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("content_categories.id", ondelete="CASCADE"), nullable=False, index=True)
-    slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    slug: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     prompt_template: Mapped[str] = mapped_column(Text, default="", nullable=False)
@@ -79,6 +83,7 @@ class Topic(Base):
     __tablename__ = "topics"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("content_categories.id", ondelete="SET NULL"), nullable=True, index=True)
     series_id: Mapped[Optional[int]] = mapped_column(ForeignKey("series.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -163,6 +168,7 @@ class Script(Base):
     __tablename__ = "scripts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     topic_id: Mapped[Optional[int]] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"), nullable=True, index=True)
     category_id: Mapped[Optional[int]] = mapped_column(ForeignKey("content_categories.id", ondelete="SET NULL"), nullable=True, index=True)
     series_id: Mapped[Optional[int]] = mapped_column(ForeignKey("series.id", ondelete="SET NULL"), nullable=True, index=True)

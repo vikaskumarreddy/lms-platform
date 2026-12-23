@@ -381,9 +381,9 @@ def enqueue_publishing_job(
 
     acct = None
     if platform_account_id:
-        acct = db.query(PlatformAccount).filter(PlatformAccount.id == platform_account_id, PlatformAccount.platform == platform).first()
+        acct = db.query(PlatformAccount).filter(PlatformAccount.id == platform_account_id, PlatformAccount.platform == platform, PlatformAccount.account_id == video.account_id).first()
     else:
-        acct = db.query(PlatformAccount).filter(PlatformAccount.platform == platform, PlatformAccount.status == "connected").first()
+        acct = db.query(PlatformAccount).filter(PlatformAccount.platform == platform, PlatformAccount.status == "connected", PlatformAccount.account_id == video.account_id).first()
 
     idem_key = make_idempotency_key(video.id, platform, acct.id if acct else None)
     existing = db.query(PublishingJob).filter(PublishingJob.idempotency_key == idem_key).first()

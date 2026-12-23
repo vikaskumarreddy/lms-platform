@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
+from app.models.user import Account, User
 from app.core.database import get_db
 from app.models.content import Scene, Script
 from app.models.editor import EditorClip, EditorProject, EditorTrack, MediaAsset
@@ -273,15 +274,15 @@ def stock_import(body: StockImportReq, db: Session = Depends(get_db), _: User = 
 # ---------------- Media Library ----------------
 
 @router.get("/media")
-def list_media(kind: Optional[str] = None, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    q = db.query(MediaAsset)
+def list_media(kind: Optional[str] = None, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    q = db.query(MediaAsset).filter(MediaAsset.account_id == acct.id)
     if kind:
         q = q.filter(MediaAsset.media_kind == kind)
     return [_ser_asset(a) for a in q.order_by(MediaAsset.created_at.desc()).limit(100).all()]
 
 
 @router.post("/media/upload", status_code=201)
-async def upload_media(file: UploadFile = File(...), db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
+async def upload_media(file: UploadFile = File(...), db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
     ext = Path(file.filename or "asset.mp4").suffix.lower()
     if ext not in (".mp4", ".mov", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3"):
         raise HTTPException(status_code=400, detail="Unsupported file type. Use mp4/mov/png/jpg/webp/wav/mp3.")
@@ -304,6 +305,7 @@ async def upload_media(file: UploadFile = File(...), db: Session = Depends(get_d
         guessed_mime = file.content_type or ("video/mp4" if ext == ".mp4" else "application/octet-stream")
         key, sz, _ = storage.put_file(tmp, f"library/uploads/{safe_name}", guessed_mime)
         asset = MediaAsset(
+            account_id=acct.id,
             source_type="upload", media_kind=kind, title=raw_stem[:180],
             storage_key=key, duration_sec=round(info["duration_sec"] or 4.0, 2),
             width=info.get("width", 0), height=info.get("height", 0),
@@ -321,14 +323,15 @@ async def upload_media(file: UploadFile = File(...), db: Session = Depends(get_d
 # ---------------- Editor Projects & Multi-Track Timeline ----------------
 
 @router.get("/projects")
-def list_projects(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return [_ser_project(p, include_tracks=False) for p in db.query(EditorProject).order_by(EditorProject.updated_at.desc()).all()]
+def list_projects(db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    return [_ser_project(p, include_tracks=False) for p in db.query(EditorProject).filter(EditorProject.account_id == acct.id).order_by(EditorProject.updated_at.desc()).all()]
 
 
 @router.post("/projects", status_code=201)
-def create_project(body: ProjectCreateReq, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
+def create_project(body: ProjectCreateReq, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
     w, h = (1080, 1920) if body.aspect_ratio == "9:16" else (1920, 1080)
     proj = EditorProject(
+        account_id=acct.id,
         title=body.title.strip()[:255] or "Untitled Axisora Project",
         aspect_ratio=body.aspect_ratio if body.aspect_ratio in ("9:16", "16:9") else "9:16",
         width=w, height=h, fps=body.fps if body.fps in (24, 30, 60) else 30,

@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
 from app.core.database import get_db
 from app.models.content import ContentCategory, Series, Topic
-from app.models.user import User
+from app.models.user import Account, User
 from app.services.content_engine import resolve_visual_mode
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
@@ -39,8 +39,8 @@ class SeriesCreate(BaseModel):
 
 
 @router.get("")
-def list_categories(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    cats = db.query(ContentCategory).order_by(ContentCategory.id).all()
+def list_categories(db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    cats = db.query(ContentCategory).filter(ContentCategory.account_id == acct.id).order_by(ContentCategory.id).all()
     return [
         {
             "id": c.id,
@@ -79,10 +79,10 @@ def list_categories(db: Session = Depends(get_db), _: User = Depends(get_current
 
 
 @router.post("", status_code=201)
-def create_category(body: CategoryCreate, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
-    if db.query(ContentCategory).filter(ContentCategory.slug == body.slug).first():
-        raise HTTPException(status_code=400, detail="Category slug already exists")
-    c = ContentCategory(**body.model_dump())
+def create_category(body: CategoryCreate, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    if db.query(ContentCategory).filter(ContentCategory.account_id == acct.id, ContentCategory.slug == body.slug).first():
+        raise HTTPException(status_code=400, detail="Category slug already exists in this account")
+    c = ContentCategory(account_id=acct.id, **body.model_dump())
     db.add(c)
     db.commit()
     db.refresh(c)
@@ -90,8 +90,8 @@ def create_category(body: CategoryCreate, db: Session = Depends(get_db), _: User
 
 
 @router.get("/series")
-def list_series(category_id: Optional[int] = None, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    q = db.query(Series)
+def list_series(category_id: Optional[int] = None, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    q = db.query(Series).filter(Series.account_id == acct.id)
     if category_id:
         q = q.filter(Series.category_id == category_id)
     return [
@@ -117,10 +117,10 @@ def list_series(category_id: Optional[int] = None, db: Session = Depends(get_db)
 
 
 @router.post("/series", status_code=201)
-def create_series(body: SeriesCreate, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
-    if db.query(Series).filter(Series.slug == body.slug).first():
-        raise HTTPException(status_code=400, detail="Series slug already exists")
-    s = Series(**body.model_dump())
+def create_series(body: SeriesCreate, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    if db.query(Series).filter(Series.account_id == acct.id, Series.slug == body.slug).first():
+        raise HTTPException(status_code=400, detail="Series slug already exists in this account")
+    s = Series(account_id=acct.id, **body.model_dump())
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -128,8 +128,8 @@ def create_series(body: SeriesCreate, db: Session = Depends(get_db), _: User = D
 
 
 @router.patch("/series/{series_id}")
-def update_series(series_id: int, body: dict, db: Session = Depends(get_db), _: User = Depends(require_roles("admin", "editor"))):
-    s = db.query(Series).filter(Series.id == series_id).first()
+def update_series(series_id: int, body: dict, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    s = db.query(Series).filter(Series.id == series_id, Series.account_id == acct.id).first()
     if not s:
         raise HTTPException(status_code=404, detail="Series not found")
     for field in ("name", "description", "prompt_template", "tone", "default_duration_sec", "default_language", "default_background_slug", "default_characters", "is_active"):

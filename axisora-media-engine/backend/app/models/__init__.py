@@ -23,11 +23,12 @@ from app.models.operations import (
     WorkflowExecution,
 )
 from app.models.publishing import PlatformAccount, PublishingJob
-from app.models.user import AuditLog, Role, User
+from app.models.user import Account, AuditLog, Role, User
 
 __all__ = [
     "Role",
     "User",
+    "Account",
     "AuditLog",
     "ContentCategory",
     "Series",

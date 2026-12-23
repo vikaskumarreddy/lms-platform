@@ -8,7 +8,8 @@ from app.core.database import get_db
 from app.core.security import create_access_token, create_refresh_token, decode_token, hash_password, verify_password
 from app.models.user import Role, User
 from app.services.audit import record_audit
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import ensure_user_default_account, get_current_user, require_roles
+from app.models.user import Account, Role, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -29,8 +30,15 @@ class RegisterUserRequest(BaseModel):
     role: str = "editor"
 
 
-def _serialize_user(user: User) -> dict:
-    return {
+class SelfRegisterRequest(BaseModel):
+    email: EmailStr
+    full_name: str
+    password: str
+    channel_name: str = ""
+
+
+def _serialize_user(user: User, db: Session | None = None) -> dict:
+    out = {
         "id": user.id,
         "email": user.email,
         "full_name": user.full_name,
@@ -39,6 +47,53 @@ def _serialize_user(user: User) -> dict:
         "is_active": user.is_active,
         "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
     }
+    if db is not None:
+        ensure_user_default_account(db, user)
+        accts = (
+            db.query(Account)
+            .filter(Account.user_id == user.id, Account.is_active.is_(True))
+            .order_by(Account.is_default.desc(), Account.id.asc())
+            .all()
+        )
+        out["accounts"] = [
+            {
+                "id": a.id, "slug": a.slug, "name": a.name, "handle": a.handle,
+                "tagline": a.tagline, "accent_color": a.accent_color, "is_default": a.is_default,
+            }
+            for a in accts
+        ]
+        out["default_account_id"] = accts[0].id if accts else None
+    return out
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def self_register(body: SelfRegisterRequest, request: Request, db: Session = Depends(get_db)):
+    email = body.email.lower().strip()
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=400, detail="An account with this email already exists.")
+    if len(body.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters.")
+    role = db.query(Role).filter(Role.name == "editor").first() or db.query(Role).first()
+    u = User(
+        email=email,
+        full_name=body.full_name.strip() or email.split("@")[0],
+        password_hash=hash_password(body.password),
+        role_id=role.id,
+        is_active=True,
+    )
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+    from app.api.accounts import AccountCreate, create_account
+    create_account(
+        AccountCreate(name=body.channel_name.strip() or f"{u.full_name} Studio", seed_defaults=True, make_default=True),
+        user=u,
+        db=db,
+    )
+    access = create_access_token(str(u.id), role.name, {"email": u.email})
+    refresh = create_refresh_token(str(u.id))
+    record_audit(db, "auth.register", "user", str(u.id), user_id=u.id, ip_address=request.client.host if request.client else "")
+    return {"access_token": access, "refresh_token": refresh, "token_type": "bearer", "user": _serialize_user(u, db)}
 
 
 @router.post("/login")
@@ -53,7 +108,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
     access = create_access_token(str(user.id), role_name, {"email": user.email})
     refresh = create_refresh_token(str(user.id))
     record_audit(db, "auth.login", "user", str(user.id), user_id=user.id, ip_address=request.client.host if request.client else "")
-    return {"access_token": access, "refresh_token": refresh, "token_type": "bearer", "user": _serialize_user(user)}
+    return {"access_token": access, "refresh_token": refresh, "token_type": "bearer", "user": _serialize_user(user, db)}
 
 
 @router.post("/refresh")
@@ -76,8 +131,8 @@ def refresh_tokens(body: RefreshRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/me")
-def me(user: User = Depends(get_current_user)):
-    return _serialize_user(user)
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _serialize_user(user, db)
 
 
 @router.get("/users")
@@ -109,5 +164,6 @@ def create_user(
     db.add(u)
     db.commit()
     db.refresh(u)
+    ensure_user_default_account(db, u)
     record_audit(db, "user.create", "user", str(u.id), user_id=admin.id, details={"email": u.email, "role": body.role}, ip_address=request.client.host if request.client else "")
-    return _serialize_user(u)
+    return _serialize_user(u, db)

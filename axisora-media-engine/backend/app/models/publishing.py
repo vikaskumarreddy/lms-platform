@@ -15,6 +15,7 @@ class PlatformAccount(Base):
     __tablename__ = "platform_accounts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     platform: Mapped[str] = mapped_column(String(40), nullable=False, index=True)  # youtube, instagram
     account_name: Mapped[str] = mapped_column(String(150), default="", nullable=False)
     external_account_id: Mapped[str] = mapped_column(String(150), default="", nullable=False)
@@ -33,6 +34,7 @@ class PublishingJob(Base):
     __tablename__ = "publishing_jobs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), nullable=True, index=True)
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), nullable=False, index=True)
     platform_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("platform_accounts.id", ondelete="SET NULL"), nullable=True)
     platform: Mapped[str] = mapped_column(String(40), nullable=False, index=True)  # youtube, instagram

@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_active_account, get_current_user, require_roles
+from app.models.user import Account, User
 from app.core.database import get_db
 from app.models.operations import ApiUsage, BudgetLimit
 from app.models.user import User
@@ -25,8 +26,8 @@ def budget_summary(db: Session = Depends(get_db), _: User = Depends(get_current_
 
 
 @router.get("/usage")
-def list_usage(limit: int = Query(100, le=500), db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    rows = db.query(ApiUsage).order_by(ApiUsage.created_at.desc()).limit(limit).all()
+def list_usage(limit: int = Query(100, le=500), db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    rows = db.query(ApiUsage).filter(ApiUsage.account_id == acct.id).order_by(ApiUsage.created_at.desc()).limit(limit).all()
     return [
         {
             "id": r.id,
@@ -47,12 +48,12 @@ def list_usage(limit: int = Query(100, le=500), db: Session = Depends(get_db), _
 
 
 @router.put("/limits")
-def upsert_limit(body: BudgetLimitUpdate, db: Session = Depends(get_db), _: User = Depends(require_roles("admin"))):
+def upsert_limit(body: BudgetLimitUpdate, db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
     if body.monthly_limit_inr < 0 or body.daily_limit_inr < 0:
         raise HTTPException(status_code=400, detail="Limits cannot be negative")
-    lim = db.query(BudgetLimit).filter(BudgetLimit.scope == body.scope.lower()).first()
+    lim = db.query(BudgetLimit).filter(BudgetLimit.account_id == acct.id, BudgetLimit.scope == body.scope.lower()).first()
     if not lim:
-        lim = BudgetLimit(scope=body.scope.lower())
+        lim = BudgetLimit(account_id=acct.id, scope=body.scope.lower())
         db.add(lim)
     lim.monthly_limit_inr = body.monthly_limit_inr
     lim.daily_limit_inr = body.daily_limit_inr

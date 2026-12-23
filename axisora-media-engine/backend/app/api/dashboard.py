@@ -4,14 +4,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_active_account, get_current_user
 from app.core.database import get_db
 from app.models.analytics import VideoAnalytics
 from app.models.content import Script, Topic
 from app.models.media import Video
 from app.models.operations import Notification, WorkflowExecution
 from app.models.publishing import PlatformAccount, PublishingJob
-from app.models.user import User
+from app.models.user import Account, User
 from app.services.ai_provider import get_available_providers
 from app.services.budget import get_budget_summary
 
@@ -19,30 +19,31 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 
 @router.get("/overview")
-def dashboard_overview(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    total_topics = int(db.query(func.count(Topic.id)).scalar() or 0)
-    total_scripts = int(db.query(func.count(Script.id)).scalar() or 0)
-    total_videos = int(db.query(func.count(Video.id)).scalar() or 0)
-    published_videos = int(db.query(func.count(PublishingJob.id)).filter(PublishingJob.status == "Published").scalar() or 0)
-    pending_approvals = int(db.query(func.count(Video.id)).filter(Video.status == "Awaiting Approval").scalar() or 0)
+def dashboard_overview(db: Session = Depends(get_db), acct: Account = Depends(get_active_account)):
+    aid = acct.id
+    total_topics = int(db.query(func.count(Topic.id)).filter(Topic.account_id == aid).scalar() or 0)
+    total_scripts = int(db.query(func.count(Script.id)).filter(Script.account_id == aid).scalar() or 0)
+    total_videos = int(db.query(func.count(Video.id)).filter(Video.account_id == aid).scalar() or 0)
+    published_videos = int(db.query(func.count(PublishingJob.id)).filter(PublishingJob.account_id == aid, PublishingJob.status == "Published").scalar() or 0)
+    pending_approvals = int(db.query(func.count(Video.id)).filter(Video.account_id == aid, Video.status == "Awaiting Approval").scalar() or 0)
     failed_jobs = int(
-        (db.query(func.count(Video.id)).filter(Video.status == "Failed").scalar() or 0)
-        + (db.query(func.count(PublishingJob.id)).filter(PublishingJob.status == "Failed").scalar() or 0)
+        (db.query(func.count(Video.id)).filter(Video.account_id == aid, Video.status == "Failed").scalar() or 0)
+        + (db.query(func.count(PublishingJob.id)).filter(PublishingJob.account_id == aid, PublishingJob.status == "Failed").scalar() or 0)
     )
 
     yt_views = int(
         db.query(func.coalesce(func.sum(VideoAnalytics.views), 0))
-        .filter(VideoAnalytics.platform == "youtube")
+        .filter(VideoAnalytics.account_id == aid, VideoAnalytics.platform == "youtube")
         .scalar()
         or 0
     )
     ig_views = int(
         db.query(func.coalesce(func.sum(VideoAnalytics.views), 0))
-        .filter(VideoAnalytics.platform == "instagram")
+        .filter(VideoAnalytics.account_id == aid, VideoAnalytics.platform == "instagram")
         .scalar()
         or 0
     )
-    subs_gained = int(db.query(func.coalesce(func.sum(VideoAnalytics.subscribers_gained), 0)).scalar() or 0)
+    subs_gained = int(db.query(func.coalesce(func.sum(VideoAnalytics.subscribers_gained), 0)).filter(VideoAnalytics.account_id == aid).scalar() or 0)
 
     budget = get_budget_summary(db)
 
@@ -51,7 +52,7 @@ def dashboard_overview(db: Session = Depends(get_db), _: User = Depends(get_curr
     start = today - timedelta(days=13)
     trend_rows = (
         db.query(VideoAnalytics.metric_date, VideoAnalytics.platform, func.coalesce(func.sum(VideoAnalytics.views), 0))
-        .filter(VideoAnalytics.metric_date >= start)
+        .filter(VideoAnalytics.account_id == aid, VideoAnalytics.metric_date >= start)
         .group_by(VideoAnalytics.metric_date, VideoAnalytics.platform)
         .all()
     )
@@ -65,7 +66,7 @@ def dashboard_overview(db: Session = Depends(get_db), _: User = Depends(get_curr
             trend_map[key][plat] = int(vsum)
 
     # Pipeline status distribution
-    status_rows = db.query(Video.status, func.count(Video.id)).group_by(Video.status).all()
+    status_rows = db.query(Video.status, func.count(Video.id)).filter(Video.account_id == aid).group_by(Video.status).all()
     pipeline_status = [{"status": s, "count": int(c)} for s, c in status_rows]
 
     recent_videos = [
@@ -80,7 +81,7 @@ def dashboard_overview(db: Session = Depends(get_db), _: User = Depends(get_curr
             "thumbnail_url": f"/api/media/stream/{v.thumbnail_storage_key}" if v.thumbnail_storage_key else None,
             "created_at": v.created_at.isoformat(),
         }
-        for v in db.query(Video).order_by(Video.created_at.desc()).limit(6).all()
+        for v in db.query(Video).filter(Video.account_id == aid).order_by(Video.created_at.desc()).limit(6).all()
     ]
     recent_workflows = [
         {
@@ -90,12 +91,12 @@ def dashboard_overview(db: Session = Depends(get_db), _: User = Depends(get_curr
             "status": w.status,
             "created_at": w.created_at.isoformat(),
         }
-        for w in db.query(WorkflowExecution).order_by(WorkflowExecution.created_at.desc()).limit(6).all()
+        for w in db.query(WorkflowExecution).filter(WorkflowExecution.account_id == aid).order_by(WorkflowExecution.created_at.desc()).limit(6).all()
     ]
-    unread_alerts = int(db.query(func.count(Notification.id)).filter(Notification.is_read.is_(False)).scalar() or 0)
+    unread_alerts = int(db.query(func.count(Notification.id)).filter(Notification.account_id == aid, Notification.is_read.is_(False)).scalar() or 0)
     connected_accounts = [
         {"platform": a.platform, "account_name": a.account_name, "status": a.status}
-        for a in db.query(PlatformAccount).all()
+        for a in db.query(PlatformAccount).filter(PlatformAccount.account_id == aid).all()
     ]
 
     return {
